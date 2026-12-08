@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useTomattto } from '../../context/TomatttoContext';
 import { Restaurant, MenuItem } from '../../types';
 import { Search, ArrowLeft, X, Star, Clock, Sparkles, Mic, MicOff, AlertCircle } from 'lucide-react';
@@ -7,9 +7,13 @@ import { DietaryBadge } from '../common/DietaryBadge';
 
 interface SearchScreenProps {
   autoStartVoice?: boolean;
+  onVoiceConsumed?: () => void;
 }
 
-export const SearchScreen: React.FC<SearchScreenProps> = ({ autoStartVoice = false }) => {
+export const SearchScreen: React.FC<SearchScreenProps> = ({
+  autoStartVoice = false,
+  onVoiceConsumed
+}) => {
   const {
     restaurants,
     setSelectedRestaurant,
@@ -35,11 +39,15 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({ autoStartVoice = fal
     }
   });
 
+  const hasConsumedAutoVoiceRef = useRef(false);
+
   useEffect(() => {
-    if (autoStartVoice) {
+    if (autoStartVoice && !hasConsumedAutoVoiceRef.current) {
+      hasConsumedAutoVoiceRef.current = true;
+      onVoiceConsumed?.();
       startListening();
     }
-  }, [autoStartVoice, startListening]);
+  }, [autoStartVoice, onVoiceConsumed, startListening]);
 
   // Keep search input updated live as interim results arrive
   useEffect(() => {

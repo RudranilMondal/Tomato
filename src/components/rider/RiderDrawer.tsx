@@ -13,9 +13,14 @@ import {
   Power,
   ShieldAlert,
   LogOut,
-  ChevronRight
+  ChevronRight,
+  BadgeCheck,
+  FileSignature,
+  ShoppingBag
 } from 'lucide-react';
 import { RiderSection, RIDER_NAV_ITEMS } from './riderNavigation';
+import { useTomattto } from '../../context/TomatttoContext';
+import { LANGUAGE_OPTIONS } from '../../lib/i18n';
 
 interface RiderDrawerProps {
   isOpen: boolean;
@@ -54,6 +59,7 @@ export const RiderDrawer: React.FC<RiderDrawerProps> = ({
   onOpenSos,
   onSignOut
 }) => {
+  const { language, setLanguage } = useTomattto();
   // Handle ESC key to close drawer
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -91,6 +97,12 @@ export const RiderDrawer: React.FC<RiderDrawerProps> = ({
         return <DollarSign size={19} />;
       case 'documents':
         return <FileCheck size={19} />;
+      case 'id_card':
+        return <BadgeCheck size={19} />;
+      case 'agreement':
+        return <FileSignature size={19} />;
+      case 'store':
+        return <ShoppingBag size={19} />;
       case 'support':
         return <LifeBuoy size={19} />;
       case 'profile':
@@ -246,9 +258,9 @@ export const RiderDrawer: React.FC<RiderDrawerProps> = ({
         {/* Drawer Header */}
         <div
           style={{
-            padding: '18px 16px 14px 16px',
-            backgroundColor: '#1E1E24',
-            borderBottom: '1px solid rgba(255, 255, 255, 0.08)'
+            padding: 'max(18px, env(safe-area-inset-top)) 16px 14px 16px',
+            background: 'linear-gradient(135deg, #3A0015 0%, #5C0122 100%)',
+            borderBottom: '1px solid rgba(255, 255, 255, 0.1)'
           }}
         >
           {/* Top Row: App Label & Close Button */}
@@ -286,7 +298,7 @@ export const RiderDrawer: React.FC<RiderDrawerProps> = ({
                     color: '#FFFFFF'
                   }}
                 >
-                  TOMATTTO
+                  G1 Bites
                 </h3>
                 <span
                   style={{
@@ -545,14 +557,55 @@ export const RiderDrawer: React.FC<RiderDrawerProps> = ({
         {/* Drawer Footer Actions */}
         <div
           style={{
-            padding: '14px 14px 18px 14px',
-            backgroundColor: '#1E1E24',
-            borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+            padding: '14px 14px max(18px, env(safe-area-inset-bottom)) 14px',
+            backgroundColor: '#3A0015',
+            borderTop: '1px solid rgba(255, 255, 255, 0.1)',
             display: 'flex',
             flexDirection: 'column',
             gap: '10px'
           }}
         >
+          {/* App Language Switcher (English / Hindi / Punjabi) */}
+          <div
+            style={{
+              padding: '8px 10px',
+              borderRadius: 'var(--radius-md, 8px)',
+              backgroundColor: 'rgba(255, 255, 255, 0.05)',
+              border: '1px solid rgba(255, 255, 255, 0.08)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '6px'
+            }}
+          >
+            <span style={{ fontSize: '11px', fontWeight: 700, color: '#D1D5DB' }}>
+              App Language
+            </span>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+              {LANGUAGE_OPTIONS.map((opt) => {
+                const active = language === opt.code;
+                return (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    onClick={() => setLanguage(opt.code)}
+                    style={{
+                      padding: '6px 4px',
+                      borderRadius: '6px',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      border: active ? 'none' : '1px solid rgba(255, 255, 255, 0.14)',
+                      backgroundColor: active ? 'var(--color-primary, #6D28D9)' : 'rgba(255, 255, 255, 0.04)',
+                      color: '#FFFFFF'
+                    }}
+                  >
+                    {opt.nativeLabel}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Shift Duty Switch in Drawer */}
           <div
             style={{

@@ -1,4 +1,6 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
+import { App as CapApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { useTomattto } from '../../context/TomatttoContext';
 import { Restaurant, Order } from '../../types';
 import { PRICING_CONFIG } from '../../config/pricing';
@@ -174,6 +176,39 @@ export const PartnerApp: React.FC = () => {
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
+
+  // Sync status bar icon contrast (white icons on dark Partner shell, dark icons on light Onboarding Wizard)
+  useEffect(() => {
+    try {
+      (window as any).G1NativeSystem?.setLightStatusBar(Boolean(isOnboardingOpen));
+    } catch {}
+  }, [isOnboardingOpen]);
+
+  const handlePartnerBack = useCallback((): boolean => {
+    if (isOnboardingOpen) { setIsOnboardingOpen(false); return true; }
+    if (isAuthModalOpen) { setIsAuthModalOpen(false); return true; }
+    if (isProfileModalOpen) { setIsProfileModalOpen(false); return true; }
+    if (isAddDishOpen) { setIsAddDishOpen(false); return true; }
+    if (inspectedOrder) { setInspectedOrder(null); return true; }
+    if (rejectOrderId) { setRejectOrderId(null); return true; }
+    if (isOutletDropdownOpen) { setIsOutletDropdownOpen(false); return true; }
+    if (activeTab !== 'orders') { setActiveTab('orders'); return true; }
+    return false;
+  }, [
+    isOnboardingOpen, isAuthModalOpen, isProfileModalOpen, isAddDishOpen,
+    inspectedOrder, rejectOrderId, isOutletDropdownOpen, activeTab
+  ]);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let handle: { remove: () => Promise<void> } | null = null;
+    CapApp.addListener('backButton', () => {
+      if (!handlePartnerBack()) {
+        CapApp.minimizeApp();
+      }
+    }).then((h) => { handle = h; });
+    return () => { handle?.remove(); };
+  }, [handlePartnerBack]);
 
   // Marketing campaigns state
   const [campaigns, setCampaigns] = useState([
@@ -393,7 +428,7 @@ export const PartnerApp: React.FC = () => {
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          padding: '40px 20px',
+          padding: 'max(28px, env(safe-area-inset-top)) 20px max(28px, env(safe-area-inset-bottom))',
           color: '#FFFFFF'
         }}
       >
@@ -1073,7 +1108,7 @@ export const PartnerApp: React.FC = () => {
         display: 'flex',
         flexDirection: 'column',
         minHeight: '100%',
-        paddingBottom: '30px'
+        paddingBottom: 'max(30px, env(safe-area-inset-bottom))'
       }}
     >
       {/* Partner Header */}
@@ -1081,11 +1116,11 @@ export const PartnerApp: React.FC = () => {
         style={{
           backgroundColor: '#1E1E24',
           color: '#FFFFFF',
-          padding: '16px 20px',
+          padding: 'max(14px, env(safe-area-inset-top)) 16px 14px',
           boxShadow: 'var(--shadow-md)'
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div
               style={{
@@ -2304,7 +2339,7 @@ export const PartnerApp: React.FC = () => {
                             gridColumn: '1 / -1',
                             backgroundColor: 'var(--color-surface)',
                             borderRadius: 'var(--radius-lg)',
-                            padding: '40px 20px',
+                            padding: 'max(28px, env(safe-area-inset-top)) 20px max(28px, env(safe-area-inset-bottom))',
                             textAlign: 'center',
                             border: '1px solid var(--color-border)'
                           }}
@@ -2329,7 +2364,7 @@ export const PartnerApp: React.FC = () => {
                       style={{
                         backgroundColor: 'var(--color-surface)',
                         borderRadius: 'var(--radius-lg)',
-                        padding: '40px 20px',
+                        padding: 'max(28px, env(safe-area-inset-top)) 20px max(28px, env(safe-area-inset-bottom))',
                         textAlign: 'center',
                         border: '1px solid var(--color-border)'
                       }}

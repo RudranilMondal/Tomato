@@ -1,6 +1,9 @@
-import React, { useState, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, useCallback, Suspense, lazy } from 'react';
+import { App as CapApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { useTomattto } from '../../context/TomatttoContext';
 import { SplashOnboarding } from './SplashOnboarding';
+import { LaunchSplash } from './LaunchSplash';
 import { HomeScreen } from './HomeScreen';
 import { SearchScreen } from './SearchScreen';
 import { RestaurantDetailScreen } from './RestaurantDetailScreen';
@@ -42,9 +45,90 @@ export const CustomerApp: React.FC = () => {
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [startVoiceOnSearch, setStartVoiceOnSearch] = useState(false);
+  const [showLaunchSplash, setShowLaunchSplash] = useState(true);
 
-  // If splash / onboarding screen or auth
-  if (customerScreen === 'splash' || customerScreen === 'onboarding') {
+  const screenHistoryRef = useRef<string[]>(['home']);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  // Track customerScreen history stack
+  useEffect(() => {
+    const stack = screenHistoryRef.current;
+    if (customerScreen === 'splash' || customerScreen === 'onboarding') return;
+    if (customerScreen === 'home') {
+      screenHistoryRef.current = ['home'];
+      return;
+    }
+    if (stack[stack.length - 1] !== customerScreen) {
+      stack.push(customerScreen);
+    }
+  }, [customerScreen]);
+
+  const handleNavigateBack = useCallback((): boolean => {
+    if (isPaymentModalOpen) {
+      setIsPaymentModalOpen(false);
+      return true;
+    }
+    if (isLocationModalOpen) {
+      setIsLocationModalOpen(false);
+      return true;
+    }
+
+    if (!isLoggedIn && customerScreen === 'auth') {
+      return false;
+    }
+
+    if (customerScreen !== 'home' && customerScreen !== 'splash' && customerScreen !== 'onboarding') {
+      const stack = screenHistoryRef.current;
+      if (stack.length > 1) {
+        stack.pop();
+        const prev = stack[stack.length - 1] || 'home';
+        setStartVoiceOnSearch(false);
+        setCustomerScreen(prev as any);
+      } else {
+        setStartVoiceOnSearch(false);
+        setCustomerScreen('home');
+      }
+      return true;
+    }
+
+    return false;
+  }, [isPaymentModalOpen, isLocationModalOpen, isLoggedIn, customerScreen, setCustomerScreen]);
+
+  // Android hardware back button & predictive edge-back gesture handler
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    let listenerHandle: { remove: () => Promise<void> } | null = null;
+    CapApp.addListener('backButton', () => {
+      const handled = handleNavigateBack();
+      if (!handled) {
+        CapApp.minimizeApp();
+      }
+    }).then((handle) => {
+      listenerHandle = handle;
+    });
+
+    return () => {
+      listenerHandle?.remove();
+    };
+  }, [handleNavigateBack]);
+
+  if (showLaunchSplash || customerScreen === 'splash') {
+    return (
+      <LaunchSplash
+        durationMs={3000}
+        onFinish={() => {
+          setShowLaunchSplash(false);
+          if (customerScreen === 'splash') {
+            setCustomerScreen('home');
+          }
+        }}
+      />
+    );
+  }
+
+  // If onboarding screen
+  if (customerScreen === 'onboarding') {
     return <SplashOnboarding />;
   }
 
@@ -66,7 +150,12 @@ export const CustomerApp: React.FC = () => {
           />
         );
       case 'search':
-        return <SearchScreen autoStartVoice={startVoiceOnSearch} />;
+        return (
+          <SearchScreen
+            autoStartVoice={startVoiceOnSearch}
+            onVoiceConsumed={() => setStartVoiceOnSearch(false)}
+          />
+        );
       case 'restaurant':
         return <RestaurantDetailScreen />;
       case 'cart':
@@ -148,6 +237,26 @@ export const CustomerApp: React.FC = () => {
 
   return (
     <div
+      onTouchStart={(e) => {
+        const touch = e.touches[0];
+        if (touch && touch.clientX <= 28) {
+          swipeStartRef.current = { x: touch.clientX, y: touch.clientY };
+        } else {
+          swipeStartRef.current = null;
+        }
+      }}
+      onTouchEnd={(e) => {
+        if (!swipeStartRef.current) return;
+        const touch = e.changedTouches[0];
+        if (touch) {
+          const dx = touch.clientX - swipeStartRef.current.x;
+          const dy = Math.abs(touch.clientY - swipeStartRef.current.y);
+          if (dx > 70 && dy < 50) {
+            handleNavigateBack();
+          }
+        }
+        swipeStartRef.current = null;
+      }}
       style={{
         flex: 1,
         display: 'flex',
@@ -280,7 +389,12 @@ export const CustomerApp: React.FC = () => {
             return (
               <button
                 key={tab.id}
-                onClick={() => setCustomerScreen(tab.id as any)}
+                onClick={() => {
+                  if (tab.id === 'search') {
+                    setStartVoiceOnSearch(false);
+                  }
+                  setCustomerScreen(tab.id as any);
+                }}
                 style={{
                   display: 'flex',
                   flexDirection: 'column',

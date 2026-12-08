@@ -1,9 +1,11 @@
-import React, { useState, Suspense, lazy } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { useTomattto } from '../../context/TomatttoContext';
 import { supabase } from '../../lib/supabase';
 import { Restaurant, RestaurantPartnerApplication } from '../../types';
 import { PRICING_CONFIG } from '../../config/pricing';
 import { maskPan, maskAadhaar, maskBankAccount } from '../../lib/masking';
+import { AdminZonalConfigSection } from './AdminZonalConfigSection';
+import { AdminAnalyticsSection } from './AdminAnalyticsSection';
 
 // Lazy-loaded on-demand admin modals
 const CreateCouponModal = lazy(() =>
@@ -53,7 +55,10 @@ import {
   RefreshCw,
   GraduationCap,
   Award,
-  Camera
+  Camera,
+  Menu,
+  Compass,
+  BarChart3
 } from 'lucide-react';
 
 interface SupportTicket {
@@ -97,11 +102,49 @@ export const AdminApp: React.FC = () => {
     updateTierConfig,
     selfieVerifications,
     refreshAllApplications,
+    riderTickets,
+    replyToRiderTicket,
+    updateRiderTicketStatus,
+    refreshRiderTickets,
+    riderGearCatalog,
+    riderGearOrders,
+    updateRiderGearOrderStatus,
+    updateRiderGearProduct,
+    addRiderGearProduct,
+    operationalZones,
+    exclusiveZoneMode,
+    deleteCoupon,
+    updateOrderStatusAdmin,
     user,
     isLoggedIn
   } = useTomattto();
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'orders' | 'financials' | 'restaurants' | 'riders' | 'customers' | 'tickets' | 'coupons'>('overview');
+  const [activeTab, setActiveTab] = useState<
+    | 'overview'
+    | 'zonal_config'
+    | 'orders'
+    | 'financials'
+    | 'restaurants'
+    | 'riders'
+    | 'customers'
+    | 'tickets'
+    | 'rider_store'
+    | 'coupons'
+  >('overview');
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
+  const [orderPaymentFilter, setOrderPaymentFilter] = useState<string>('all');
+  const [couponSearch, setCouponSearch] = useState('');
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 960 : true
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsDesktop(window.innerWidth >= 960);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   const [financialPeriod, setFinancialPeriod] = useState<'today' | 'this_week' | 'this_month' | 'all_time'>('all_time');
   const [restaurantSubView, setRestaurantSubView] = useState<'onboarded' | 'applications'>('onboarded');
   const [riderFilter, setRiderFilter] = useState<'all' | 'under_review' | 'action_required' | 'approved' | 'rejected'>('all');
@@ -186,6 +229,17 @@ export const AdminApp: React.FC = () => {
 
   // Support Tickets State
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [ticketSubTab, setTicketSubTab] = useState<'rider_tickets' | 'customer_refunds'>('rider_tickets');
+  const [riderTicketFilter, setRiderTicketFilter] = useState<'all' | 'open' | 'in_progress' | 'resolved' | 'closed'>('all');
+  const [riderTicketSearch, setRiderTicketSearch] = useState('');
+  const [selectedRiderTicketId, setSelectedRiderTicketId] = useState<string | null>(null);
+  const [adminTicketReply, setAdminTicketReply] = useState('');
+  const [adminTicketNote, setAdminTicketNote] = useState('');
+  const [gearOrderFilter, setGearOrderFilter] = useState<'all' | 'pending' | 'approved' | 'packed' | 'dispatched' | 'delivered' | 'cancelled'>('all');
+  const [gearTrackingNotes, setGearTrackingNotes] = useState<Record<string, string>>({});
+  const [newGearName, setNewGearName] = useState('');
+  const [newGearPrice, setNewGearPrice] = useState('');
+  const [newGearStock, setNewGearStock] = useState('50');
 
   const handleApproveRefund = (ticket: SupportTicket) => {
     creditRefund(ticket.claimAmount, `${ticket.category} on #${ticket.orderId}`);
@@ -198,19 +252,32 @@ export const AdminApp: React.FC = () => {
 
   const combinedOrders = allOrders.length > 0 ? allOrders : (currentOrder ? [currentOrder] : []);
 
+  const filteredAdminOrders = combinedOrders.filter((ord) => {
+    if (orderStatusFilter !== 'all' && ord.status !== orderStatusFilter) return false;
+    if (orderPaymentFilter !== 'all' && ord.paymentMethod !== orderPaymentFilter) return false;
+    if (orderSearch.trim()) {
+      const q = orderSearch.trim().toLowerCase();
+      const matchId = ord.id.toLowerCase().includes(q);
+      const matchCust = (ord.customerName || '').toLowerCase().includes(q);
+      const matchRest = (ord.restaurant?.name || '').toLowerCase().includes(q);
+      if (!matchId && !matchCust && !matchRest) return false;
+    }
+    return true;
+  });
+
   const exportOrdersCSV = () => {
     const headers = ['Order ID', 'Customer Name', 'Restaurant', 'Items Count', 'Total (INR)', 'Payment Method', 'Status', 'Date'];
-    const rows = combinedOrders.map((ord) => [
+    const rows = filteredAdminOrders.map((ord) => [
       ord.id,
-      ord.customerName || 'Rahul Sharma',
+      ord.customerName || 'Guest Customer',
       ord.restaurant.name,
       ord.items.length,
       ord.totalAmount,
       ord.paymentMethod.toUpperCase(),
       ord.status.toUpperCase(),
-      ord.createdAt || '29 Oct 2026'
+      ord.createdAt || '—'
     ]);
-    const csvContent = [headers.join(','), ...rows.map((r) => r.map((c) => `"${c}"`).join(','))].join('\n');
+    const csvContent = [headers.join(','), ...rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -221,14 +288,16 @@ export const AdminApp: React.FC = () => {
   };
 
   const exportSettlementsCSV = () => {
-    const headers = ['Restaurant ID', 'Restaurant Name', 'Take Rate', 'Estimated GMV (INR)', 'Platform Fee (INR)', 'Net Settlement Due (INR)', 'Status'];
+    const headers = ['Restaurant ID', 'Restaurant Name', 'Orders Count', 'Commission Rate', 'Gross GMV (INR)', 'Platform Commission (INR)', 'Net Settlement Due (INR)', 'Status'];
     const rows = restaurants.map((r) => {
-      const gmv = Math.round(r.costForTwo * 5.4);
+      const restOrders = allOrders.filter((o) => o.restaurant?.id === r.id);
+      const gmv = restOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
       const comm = Math.round(gmv * ((r.commissionRate || 20) / 100));
       const net = gmv - comm;
       return [
         r.id,
         r.name,
+        restOrders.length,
         `${r.commissionRate || 20}%`,
         gmv,
         comm,
@@ -236,7 +305,7 @@ export const AdminApp: React.FC = () => {
         r.status || 'Active'
       ];
     });
-    const csvContent = [headers.join(','), ...rows.map((r) => r.map((c) => `"${c}"`).join(','))].join('\n');
+    const csvContent = [headers.join(','), ...rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -246,161 +315,390 @@ export const AdminApp: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
+  const pendingKycCount = allRiderApplications.filter((a) => a.status === 'under_review').length;
+  const openCustomerTickets = tickets.filter((t) => t.status === 'Open').length;
+  const openRiderTickets = riderTickets.filter((t) => t.status === 'open' || t.status === 'in_progress').length;
+  const pendingGearOrdersCount = riderGearOrders.filter((o) => o.status === 'pending').length;
+
+  const sidebarGroups: {
+    title: string;
+    items: { id: typeof activeTab; label: string; icon: React.ReactNode; badge?: number; badgeColor?: string }[];
+  }[] = [
+    {
+      title: 'Command & Ops',
+      items: [
+        { id: 'overview', label: 'Analytics & HQ', icon: <BarChart3 size={16} /> },
+        { id: 'zonal_config', label: 'Zonal Config', icon: <Compass size={16} />, badge: operationalZones.length },
+        { id: 'orders', label: 'Live Orders', icon: <ShoppingBag size={16} />, badge: combinedOrders.length }
+      ]
+    },
+    {
+      title: 'Finance & Growth',
+      items: [
+        { id: 'financials', label: 'Financial Ledger', icon: <DollarSign size={16} /> },
+        { id: 'coupons', label: 'Coupons & Promos', icon: <Tag size={16} />, badge: coupons.length }
+      ]
+    },
+    {
+      title: 'Ecosystem',
+      items: [
+        { id: 'restaurants', label: 'Restaurants & KYC', icon: <Store size={16} />, badge: restaurants.length },
+        {
+          id: 'riders',
+          label: 'Riders & KYC',
+          icon: <Bike size={16} />,
+          badge: pendingKycCount > 0 ? pendingKycCount : allRiderApplications.length,
+          badgeColor: pendingKycCount > 0 ? '#EF4444' : undefined
+        },
+        { id: 'customers', label: 'Customers', icon: <Users size={16} />, badge: isLoggedIn || user?.email ? 1 : 0 }
+      ]
+    },
+    {
+      title: 'Support & Store',
+      items: [
+        {
+          id: 'tickets',
+          label: 'Support & Tickets',
+          icon: <LifeBuoy size={16} />,
+          badge: openCustomerTickets + openRiderTickets,
+          badgeColor: openCustomerTickets + openRiderTickets > 0 ? '#EF4444' : undefined
+        },
+        {
+          id: 'rider_store',
+          label: 'Rider Store',
+          icon: <ShoppingBag size={16} />,
+          badge: pendingGearOrdersCount,
+          badgeColor: pendingGearOrdersCount > 0 ? '#F59E0B' : undefined
+        }
+      ]
+    }
+  ];
+
+  const activeNavMeta =
+    sidebarGroups.flatMap((g) => g.items).find((i) => i.id === activeTab) || sidebarGroups[0].items[0];
+
   return (
     <div
       style={{
         flex: 1,
         backgroundColor: 'var(--color-bg)',
         display: 'flex',
-        flexDirection: 'column',
-        minHeight: '100%',
-        paddingBottom: '40px'
+        minHeight: '100vh',
+        position: 'relative'
       }}
     >
-      {/* Top Admin Bar */}
-      <div
-        style={{
-          backgroundColor: '#1E1E24',
-          color: '#FFFFFF',
-          padding: '16px 24px',
-          borderBottom: '1px solid rgba(255, 255, 255, 0.1)'
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '8px',
-                backgroundColor: 'var(--color-primary)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '18px',
-                overflow: 'hidden'
-              }}
-            >
-              <img src="/logo.png" alt="G1 Bites" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-            </div>
-            <div>
-              <h2 style={{ fontSize: '18px', fontWeight: 800 }}>G1 Bites HQ Operations Console</h2>
-              <span style={{ fontSize: '11px', color: '#A5A5B2' }}>Live Ops • City: Bengaluru Central</span>
-            </div>
-          </div>
+      {/* Mobile Sidebar Backdrop */}
+      {!isDesktop && isSidebarOpen && (
+        <div
+          onClick={() => setIsSidebarOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.55)',
+            zIndex: 90
+          }}
+        />
+      )}
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-            {/* Weather / Monsoon Surge Toggle */}
-            <button
-              onClick={() => setIsMonsoonSurge(!isMonsoonSurge)}
-              style={{
-                padding: '7px 12px',
-                borderRadius: 'var(--radius-sm)',
-                backgroundColor: isMonsoonSurge ? 'rgba(52, 152, 219, 0.25)' : 'rgba(255,255,255,0.08)',
-                color: isMonsoonSurge ? '#3498DB' : '#A5A5B2',
-                border: `1px solid ${isMonsoonSurge ? '#3498DB' : 'rgba(255,255,255,0.1)'}`,
-                fontSize: '11px',
-                fontWeight: 700,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px'
-              }}
-            >
-              <CloudRain size={13} color={isMonsoonSurge ? '#3498DB' : '#A5A5B2'} />
-              <span>{isMonsoonSurge ? 'Monsoon Surge ON (+₹25)' : 'Rain Surge'}</span>
-            </button>
-
-            <button
-              onClick={() => setIsLiveMapOpen(true)}
-              style={{
-                padding: '7px 12px',
-                borderRadius: 'var(--radius-sm)',
-                backgroundColor: 'rgba(255, 75, 58, 0.2)',
-                color: '#FF6B6B',
-                border: '1px solid #FF6B6B',
-                fontSize: '11px',
-                fontWeight: 800,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px'
-              }}
-            >
-              <Activity size={13} />
-              <span>Live Ops Map</span>
-            </button>
-
-            <div
-              className="no-scrollbar"
-              style={{
-                display: 'flex',
-                gap: '6px',
-                overflowX: 'auto',
-                maxWidth: '100%',
-                paddingBottom: '2px'
-              }}
-            >
-              {(() => {
-                const pendingKycCount = allRiderApplications.filter((a) => a.status === 'under_review').length;
-                return [
-                  { id: 'overview', label: 'Dashboard' },
-                  { id: 'orders', label: 'Live Orders' },
-                  { id: 'financials', label: 'Financial Management' },
-                  { id: 'restaurants', label: `Restaurants (${restaurants.length})` },
-                  { id: 'riders', label: pendingKycCount > 0 ? `⚡ Riders & KYC (${pendingKycCount} Pending)` : 'Riders & KYC' },
-                  { id: 'customers', label: 'Customers (5)' },
-                  { id: 'tickets', label: `Support & Refunds (${tickets.filter((t) => t.status === 'Open').length})` },
-                  { id: 'coupons', label: `Coupons (${coupons.length})` }
-                ];
-              })().map((tab) => {
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    onClick={() => setActiveTab(tab.id as any)}
-                    style={{
-                      padding: '7px 12px',
-                      borderRadius: 'var(--radius-sm)',
-                      backgroundColor: isActive ? 'var(--color-primary)' : 'rgba(255,255,255,0.08)',
-                      color: '#FFFFFF',
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      whiteSpace: 'nowrap',
-                      flexShrink: 0
-                    }}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* Monsoon Rain Surge Alert Banner */}
-        {isMonsoonSurge && (
+      {/* Left Super Admin Sidebar Panel */}
+      {(isDesktop || isSidebarOpen) && (
+        <aside
+          style={{
+            width: '252px',
+            flexShrink: 0,
+            backgroundColor: '#141419',
+            color: '#FFFFFF',
+            borderRight: '1px solid rgba(255, 255, 255, 0.08)',
+            display: 'flex',
+            flexDirection: 'column',
+            position: isDesktop ? 'sticky' : 'fixed',
+            top: 0,
+            left: 0,
+            bottom: 0,
+            height: '100vh',
+            zIndex: 100,
+            overflowY: 'auto'
+          }}
+          className="no-scrollbar"
+        >
+          {/* Brand Header */}
           <div
             style={{
-              marginTop: '12px',
-              backgroundColor: 'rgba(52, 152, 219, 0.2)',
-              border: '1px solid #3498DB',
-              borderRadius: 'var(--radius-sm)',
-              padding: '8px 14px',
+              padding: '18px 16px',
+              borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
               display: 'flex',
               alignItems: 'center',
-              gap: '8px',
-              fontSize: '12px',
-              color: '#3498DB',
-              fontWeight: 700
+              justifyContent: 'space-between',
+              gap: '10px'
             }}
           >
-            <CloudRain size={16} />
-            <span>🌧️ Monsoon Surge Mode ACTIVE: Delivery partner payout boosted by +₹25/trip, customer delivery ETA extended by +15 mins automatically.</span>
-          </div>
-        )}
-      </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+              <div
+                style={{
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '9px',
+                  overflow: 'hidden',
+                  flexShrink: 0,
+                  backgroundColor: 'var(--color-primary)'
+                }}
+              >
+                <img src="/logo.png" alt="G1 Bites" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: '15px', fontWeight: 900, color: '#FFFFFF', letterSpacing: '-0.2px' }}>
+                  G1 Bites
+                </div>
+                <div style={{ fontSize: '10px', fontWeight: 700, color: '#9CA3AF', textTransform: 'uppercase', letterSpacing: '0.6px' }}>
+                  Super Admin HQ
+                </div>
+              </div>
+            </div>
 
-      {/* Admin Content Area */}
-      <div style={{ flex: 1, padding: '24px', maxWidth: '1200px', margin: '0 auto', width: '100%' }}>
+            {!isDesktop && (
+              <button
+                type="button"
+                onClick={() => setIsSidebarOpen(false)}
+                style={{ background: 'none', border: 'none', color: '#9CA3AF', cursor: 'pointer', padding: '4px' }}
+              >
+                <X size={18} />
+              </button>
+            )}
+          </div>
+
+          {/* Grouped Sidebar Navigation */}
+          <div style={{ flex: 1, padding: '14px 12px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+            {sidebarGroups.map((group) => (
+              <div key={group.title}>
+                <div
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 800,
+                    color: '#6B7280',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.7px',
+                    padding: '0 8px',
+                    marginBottom: '6px'
+                  }}
+                >
+                  {group.title}
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                  {group.items.map((item) => {
+                    const isActive = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveTab(item.id);
+                          if (!isDesktop) setIsSidebarOpen(false);
+                        }}
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '10px',
+                          padding: '9px 10px',
+                          borderRadius: '9px',
+                          border: 'none',
+                          backgroundColor: isActive ? 'var(--color-primary)' : 'transparent',
+                          color: isActive ? '#FFFFFF' : '#D1D5DB',
+                          fontSize: '12.5px',
+                          fontWeight: isActive ? 800 : 600,
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          transition: 'background-color 0.15s ease'
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
+                          <span style={{ opacity: isActive ? 1 : 0.8, display: 'inline-flex' }}>{item.icon}</span>
+                          <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {item.label}
+                          </span>
+                        </div>
+                        {typeof item.badge === 'number' && (
+                          <span
+                            style={{
+                              fontSize: '10px',
+                              fontWeight: 800,
+                              padding: '2px 7px',
+                              borderRadius: '9999px',
+                              backgroundColor: isActive
+                                ? 'rgba(255, 255, 255, 0.22)'
+                                : item.badgeColor
+                                ? `${item.badgeColor}24`
+                                : 'rgba(255, 255, 255, 0.08)',
+                              color: isActive ? '#FFFFFF' : item.badgeColor || '#9CA3AF',
+                              flexShrink: 0
+                            }}
+                          >
+                            {item.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Sidebar Footer Status */}
+          <div style={{ padding: '12px 14px', borderTop: '1px solid rgba(255, 255, 255, 0.08)', fontSize: '11px', color: '#9CA3AF' }}>
+            <div>{restaurants.length} Outlets • {operationalZones.length} Zones</div>
+            {exclusiveZoneMode && (
+              <div style={{ color: '#60A5FA', fontWeight: 700, marginTop: '3px' }}>
+                Exclusive Zone Mode Active
+              </div>
+            )}
+          </div>
+        </aside>
+      )}
+
+      {/* Main Content Shell */}
+      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', paddingBottom: '40px' }}>
+        {/* Top Command Header */}
+        <div
+          style={{
+            backgroundColor: '#1E1E24',
+            color: '#FFFFFF',
+            padding: '14px 22px',
+            borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+            position: 'sticky',
+            top: 0,
+            zIndex: 30
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              {!isDesktop && (
+                <button
+                  type="button"
+                  onClick={() => setIsSidebarOpen(true)}
+                  aria-label="Open Admin Menu"
+                  style={{
+                    width: '36px',
+                    height: '36px',
+                    borderRadius: '8px',
+                    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                    border: '1px solid rgba(255, 255, 255, 0.14)',
+                    color: '#FFFFFF',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Menu size={18} />
+                </button>
+              )}
+              <div>
+                <h2 style={{ fontSize: '17px', fontWeight: 900, margin: 0 }}>{activeNavMeta.label}</h2>
+                <span style={{ fontSize: '11px', color: '#A5A5B2' }}>
+                  {restaurants.length} Outlets • {operationalZones.length} Zones • {allOrders.length} Orders
+                </span>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+              <button
+                type="button"
+                onClick={async () => {
+                  setIsRefreshingApps(true);
+                  await Promise.all([
+                    refreshAllApplications?.(),
+                    refreshRiderTickets?.()
+                  ]);
+                  setIsRefreshingApps(false);
+                }}
+                style={{
+                  padding: '7px 11px',
+                  borderRadius: '8px',
+                  backgroundColor: 'rgba(255,255,255,0.08)',
+                  color: '#E5E7EB',
+                  border: '1px solid rgba(255,255,255,0.12)',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  cursor: 'pointer'
+                }}
+              >
+                <RefreshCw size={12} />
+                <span>{isRefreshingApps ? 'Syncing...' : 'Refresh'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsMonsoonSurge(!isMonsoonSurge)}
+                style={{
+                  padding: '7px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: isMonsoonSurge ? 'rgba(52, 152, 219, 0.25)' : 'rgba(255,255,255,0.08)',
+                  color: isMonsoonSurge ? '#3498DB' : '#A5A5B2',
+                  border: `1px solid ${isMonsoonSurge ? '#3498DB' : 'rgba(255,255,255,0.12)'}`,
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  cursor: 'pointer'
+                }}
+              >
+                <CloudRain size={13} color={isMonsoonSurge ? '#3498DB' : '#A5A5B2'} />
+                <span>{isMonsoonSurge ? 'Monsoon Surge ON (+₹25)' : 'Rain Surge'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsLiveMapOpen(true)}
+                style={{
+                  padding: '7px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: 'rgba(255, 75, 58, 0.2)',
+                  color: '#FF6B6B',
+                  border: '1px solid #FF6B6B',
+                  fontSize: '11px',
+                  fontWeight: 800,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  cursor: 'pointer'
+                }}
+              >
+                <Activity size={13} />
+                <span>Live Ops Map</span>
+              </button>
+            </div>
+          </div>
+
+          {isMonsoonSurge && (
+            <div
+              style={{
+                marginTop: '10px',
+                backgroundColor: 'rgba(52, 152, 219, 0.2)',
+                border: '1px solid #3498DB',
+                borderRadius: '8px',
+                padding: '8px 12px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                fontSize: '12px',
+                color: '#3498DB',
+                fontWeight: 700
+              }}
+            >
+              <CloudRain size={16} />
+              <span>Monsoon Surge Mode ACTIVE: Delivery partner payout boosted by +₹25/trip, customer delivery ETA extended by +15 mins automatically.</span>
+            </div>
+          )}
+        </div>
+
+        {/* Admin Content Area */}
+        <div style={{ flex: 1, padding: '22px', maxWidth: '1280px', margin: '0 auto', width: '100%' }}>
         {/* Refund Success Alert Banner */}
         {refundSuccessMsg && (
           <div
@@ -423,235 +721,15 @@ export const AdminApp: React.FC = () => {
             <span>{refundSuccessMsg}</span>
           </div>
         )}
-        {/* Tab 1: Executive Overview */}
+        {/* Tab 1: Executive Analytics & Command Overview */}
         {activeTab === 'overview' && (
-          <div>
-            {/* KPI Cards Grid */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-                gap: '16px',
-                marginBottom: '24px'
-              }}
-            >
-              {[
-                {
-                  title: 'Today’s GMV',
-                  value: `₹${allOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0).toLocaleString('en-IN')}`,
-                  change: allOrders.length > 0 ? `${allOrders.length} live transaction(s)` : 'Awaiting orders',
-                  icon: <DollarSign size={20} color="var(--color-primary)" />,
-                  color: 'var(--color-primary-light)'
-                },
-                {
-                  title: 'Total Orders',
-                  value: `${allOrders.length} orders`,
-                  change: `${allOrders.filter((o) => o.status === 'delivered').length} delivered`,
-                  icon: <ShoppingBag size={20} color="#27AE60" />,
-                  color: 'var(--color-veg-bg)'
-                },
-                {
-                  title: 'Active Riders Online',
-                  value: `${allRiderApplications.filter((a) => a.status === 'approved').length} riders`,
-                  change: 'Fleet status: Ready',
-                  icon: <Users size={20} color="#2980B9" />,
-                  color: 'rgba(41, 128, 185, 0.15)'
-                },
-                {
-                  title: 'Platform Commission',
-                  value: `₹${allOrders.reduce((sum, o) => sum + (o.platformFee || 5), 0).toLocaleString('en-IN')}`,
-                  change: 'Live take-rate',
-                  icon: <TrendingUp size={20} color="#D35400" />,
-                  color: 'rgba(211, 84, 0, 0.15)'
-                }
-              ].map((kpi, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    backgroundColor: 'var(--color-surface)',
-                    borderRadius: 'var(--radius-lg)',
-                    padding: '18px',
-                    border: '1px solid var(--color-border)',
-                    boxShadow: 'var(--shadow-sm)'
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--color-text-muted)' }}>
-                      {kpi.title}
-                    </span>
-                    <div
-                      style={{
-                        padding: '8px',
-                        borderRadius: '8px',
-                        backgroundColor: kpi.color,
-                        display: 'flex'
-                      }}
-                    >
-                      {kpi.icon}
-                    </div>
-                  </div>
-                  <h3 style={{ fontSize: '24px', fontWeight: 800, margin: '8px 0 4px' }}>{kpi.value}</h3>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: 'var(--color-veg)', fontWeight: 700 }}>
-                    <ArrowUpRight size={14} />
-                    <span>{kpi.change}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Sales Hourly Peak Chart Visual */}
-            <div
-              style={{
-                backgroundColor: 'var(--color-surface)',
-                borderRadius: 'var(--radius-lg)',
-                padding: '20px',
-                border: '1px solid var(--color-border)',
-                boxShadow: 'var(--shadow-sm)',
-                marginBottom: '24px'
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                <div>
-                  <h4 style={{ fontSize: '16px', fontWeight: 800 }}>Hourly Demand & Order Peaks (Live)</h4>
-                  <p style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
-                    Lunch (12:30 PM - 2:30 PM) & Dinner (7:30 PM - 10:30 PM) surges
-                  </p>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <button
-                    onClick={exportSettlementsCSV}
-                    style={{
-                      padding: '5px 12px',
-                      borderRadius: 'var(--radius-sm)',
-                      backgroundColor: 'var(--color-surface-muted)',
-                      color: 'var(--color-text-main)',
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      border: '1px solid var(--color-border)',
-                      cursor: 'pointer'
-                    }}
-                    title="Export Merchant Settlements to CSV"
-                  >
-                    <Download size={13} color="var(--color-primary)" />
-                    <span>Export Settlements CSV</span>
-                  </button>
-
-                  <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--color-veg)', backgroundColor: 'var(--color-veg-bg)', padding: '5px 10px', borderRadius: '4px' }}>
-                    SURGE: 1.0x (Normal)
-                  </span>
-                </div>
-              </div>
-
-              {/* CSS Bar Chart */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-end',
-                  justifyContent: 'space-between',
-                  height: '140px',
-                  gap: '8px',
-                  paddingTop: '20px'
-                }}
-              >
-                {allOrders.length === 0 ? (
-                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--color-text-muted)', fontSize: '13px' }}>
-                    <span style={{ fontSize: '24px', marginBottom: '6px' }}>📊</span>
-                    <span>No order activity recorded today yet</span>
-                    <span style={{ fontSize: '11px', marginTop: '4px' }}>Real-time hourly demand curve will plot as live orders are placed</span>
-                  </div>
-                ) : (
-                  [
-                    { hour: '9 AM', count: Math.ceil(allOrders.length * 0.1), height: '20%' },
-                    { hour: '11 AM', count: Math.ceil(allOrders.length * 0.2), height: '40%' },
-                    { hour: '12 PM', count: Math.ceil(allOrders.length * 0.4), height: '80%' },
-                    { hour: '1 PM', count: Math.ceil(allOrders.length * 0.5), height: '95%', peak: true },
-                    { hour: '2 PM', count: Math.ceil(allOrders.length * 0.35), height: '70%' },
-                    { hour: '4 PM', count: Math.ceil(allOrders.length * 0.15), height: '30%' },
-                    { hour: '6 PM', count: Math.ceil(allOrders.length * 0.25), height: '50%' },
-                    { hour: '8 PM', count: Math.ceil(allOrders.length * 0.55), height: '100%', peak: true },
-                    { hour: '9 PM', count: Math.ceil(allOrders.length * 0.45), height: '85%' },
-                    { hour: '10 PM', count: Math.ceil(allOrders.length * 0.2), height: '38%' }
-                  ].map((bar, i) => (
-                    <div
-                      key={i}
-                      style={{
-                        flex: 1,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: '6px'
-                      }}
-                    >
-                      <span style={{ fontSize: '10px', fontWeight: 700, color: bar.peak ? 'var(--color-primary)' : 'var(--color-text-muted)' }}>
-                        {bar.count}
-                      </span>
-                      <div
-                        style={{
-                          width: '100%',
-                          maxWidth: '40px',
-                          height: bar.height,
-                          backgroundColor: bar.peak ? 'var(--color-primary)' : 'rgba(255, 75, 58, 0.35)',
-                          borderRadius: '6px 6px 0 0',
-                          transition: 'all 0.3s ease'
-                        }}
-                      />
-                      <span style={{ fontSize: '10px', color: 'var(--color-text-muted)' }}>{bar.hour}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            {/* Infrastructure & Platform Real-Time Telemetry */}
-            <div
-              style={{
-                backgroundColor: 'var(--color-surface)',
-                borderRadius: 'var(--radius-lg)',
-                padding: '20px',
-                border: '1px solid var(--color-border)',
-                boxShadow: 'var(--shadow-sm)'
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Server size={16} color="var(--color-primary)" />
-                  <h4 style={{ fontSize: '15px', fontWeight: 800 }}>Platform SLA & Cloud Infrastructure Health</h4>
-                </div>
-                <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--color-veg)', backgroundColor: 'var(--color-veg-bg)', padding: '2px 8px', borderRadius: '4px' }}>
-                  ● ALL SYSTEMS OPERATIONAL (99.98%)
-                </span>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
-                {[
-                  { label: 'PostgreSQL Database', val: 'Online', sub: 'Supabase PostgreSQL', color: 'var(--color-veg)' },
-                  { label: 'Database Restaurants', val: `${restaurants.length} Outlets`, sub: 'Active in catalog', color: 'var(--color-primary)' },
-                  { label: 'Payment Gateway', val: 'Active', sub: 'Razorpay UPI & Cards', color: 'var(--color-veg)' },
-                  { label: 'Edge Functions', val: 'Ready', sub: 'Cryptographic Auth & Verification', color: '#2980B9' }
-                ].map((item, idx) => (
-                  <div
-                    key={idx}
-                    style={{
-                      padding: '12px',
-                      borderRadius: 'var(--radius-md)',
-                      backgroundColor: 'var(--color-surface-muted)',
-                      border: '1px solid var(--color-border-subtle)'
-                    }}
-                  >
-                    <span style={{ fontSize: '11px', color: 'var(--color-text-muted)', display: 'block' }}>{item.label}</span>
-                    <div style={{ fontSize: '18px', fontWeight: 800, color: item.color, marginTop: '2px' }}>{item.val}</div>
-                    <span style={{ fontSize: '10px', color: 'var(--color-text-muted)' }}>{item.sub}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
+          <AdminAnalyticsSection onNavigateTab={setActiveTab} />
         )}
 
-        {/* Tab 2: Live Orders Monitor Table */}
+        {/* Tab 1B: Google Maps Zonal Config */}
+        {activeTab === 'zonal_config' && <AdminZonalConfigSection />}
+
+        {/* Tab 2: Live Orders Monitor Table with Search, Filters & Export */}
         {activeTab === 'orders' && (
           <div
             style={{
@@ -662,11 +740,11 @@ export const AdminApp: React.FC = () => {
               boxShadow: 'var(--shadow-sm)'
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
               <div>
-                <h4 style={{ fontSize: '16px', fontWeight: 800 }}>Live Operations Monitor</h4>
+                <h4 style={{ fontSize: '16px', fontWeight: 800 }}>Live Operations Monitor ({filteredAdminOrders.length})</h4>
                 <p style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
-                  Tracking all active and recent customer dispatches
+                  Filter, inspect, update status, or export real-time customer orders
                 </p>
               </div>
 
@@ -687,8 +765,41 @@ export const AdminApp: React.FC = () => {
                 }}
               >
                 <Download size={13} color="var(--color-primary)" />
-                <span>Export Orders (.CSV)</span>
+                <span>Export Filtered Orders (.CSV)</span>
               </button>
+            </div>
+
+            <div style={{ display: 'flex', gap: '10px', marginBottom: '14px', flexWrap: 'wrap' }}>
+              <input
+                type="text"
+                value={orderSearch}
+                onChange={(e) => setOrderSearch(e.target.value)}
+                placeholder="Search order ID, customer, or restaurant..."
+                style={{ flex: '1 1 220px', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--color-border)', backgroundColor: 'var(--color-surface-muted)', color: 'var(--color-text-main)', fontSize: '12.5px' }}
+              />
+              <select
+                value={orderStatusFilter}
+                onChange={(e) => setOrderStatusFilter(e.target.value)}
+                style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--color-border)', backgroundColor: 'var(--color-surface-muted)', color: 'var(--color-text-main)', fontSize: '12px', fontWeight: 700 }}
+              >
+                <option value="all">All Statuses</option>
+                <option value="placed">Placed</option>
+                <option value="confirmed">Confirmed</option>
+                <option value="preparing">Preparing</option>
+                <option value="out_for_delivery">Out for Delivery</option>
+                <option value="delivered">Delivered</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+              <select
+                value={orderPaymentFilter}
+                onChange={(e) => setOrderPaymentFilter(e.target.value)}
+                style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--color-border)', backgroundColor: 'var(--color-surface-muted)', color: 'var(--color-text-main)', fontSize: '12px', fontWeight: 700 }}
+              >
+                <option value="all">All Payments</option>
+                <option value="upi">UPI</option>
+                <option value="card">Card</option>
+                <option value="cod">COD</option>
+              </select>
             </div>
 
             <div style={{ overflowX: 'auto' }}>
@@ -700,33 +811,49 @@ export const AdminApp: React.FC = () => {
                     <th style={{ padding: '10px' }}>Restaurant</th>
                     <th style={{ padding: '10px' }}>Amount</th>
                     <th style={{ padding: '10px' }}>Payment</th>
-                    <th style={{ padding: '10px' }}>Status</th>
+                    <th style={{ padding: '10px' }}>Status Control</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {combinedOrders.map((ord) => (
-                    <tr key={ord.id} style={{ borderBottom: '1px solid var(--color-border-subtle)' }}>
-                      <td style={{ padding: '12px 10px', fontWeight: 800 }}>#{ord.id}</td>
-                      <td style={{ padding: '12px 10px' }}>{ord.customerName}</td>
-                      <td style={{ padding: '12px 10px', fontWeight: 600 }}>{ord.restaurant.name}</td>
-                      <td style={{ padding: '12px 10px', fontWeight: 700 }}>₹{ord.totalAmount}</td>
-                      <td style={{ padding: '12px 10px' }}>{ord.paymentMethod.toUpperCase()}</td>
-                      <td style={{ padding: '12px 10px' }}>
-                        <span
-                          style={{
-                            padding: '3px 8px',
-                            borderRadius: 'var(--radius-full)',
-                            fontSize: '11px',
-                            fontWeight: 800,
-                            backgroundColor: 'var(--color-veg-bg)',
-                            color: 'var(--color-veg)'
-                          }}
-                        >
-                          {ord.status.toUpperCase()}
-                        </span>
+                  {filteredAdminOrders.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} style={{ padding: '28px', textAlign: 'center', color: 'var(--color-text-muted)' }}>
+                        No orders match the current filters.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    filteredAdminOrders.map((ord) => (
+                      <tr key={ord.id} style={{ borderBottom: '1px solid var(--color-border-subtle)' }}>
+                        <td style={{ padding: '12px 10px', fontWeight: 800 }}>#{ord.id}</td>
+                        <td style={{ padding: '12px 10px' }}>{ord.customerName || 'Guest Customer'}</td>
+                        <td style={{ padding: '12px 10px', fontWeight: 600 }}>{ord.restaurant.name}</td>
+                        <td style={{ padding: '12px 10px', fontWeight: 700 }}>₹{ord.totalAmount}</td>
+                        <td style={{ padding: '12px 10px' }}>{ord.paymentMethod.toUpperCase()}</td>
+                        <td style={{ padding: '12px 10px' }}>
+                          <select
+                            value={ord.status}
+                            onChange={(e) => updateOrderStatusAdmin(ord.id, e.target.value as any)}
+                            style={{
+                              padding: '4px 8px',
+                              borderRadius: '6px',
+                              border: '1px solid var(--color-border)',
+                              backgroundColor: 'var(--color-surface-muted)',
+                              color: 'var(--color-text-main)',
+                              fontSize: '11px',
+                              fontWeight: 800
+                            }}
+                          >
+                            <option value="placed">PLACED</option>
+                            <option value="confirmed">CONFIRMED</option>
+                            <option value="preparing">PREPARING</option>
+                            <option value="out_for_delivery">OUT FOR DELIVERY</option>
+                            <option value="delivered">DELIVERED</option>
+                            <option value="cancelled">CANCELLED</option>
+                          </select>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -735,8 +862,20 @@ export const AdminApp: React.FC = () => {
 
         {/* Financial Management & Ledger Tab */}
         {activeTab === 'financials' && (() => {
-          // Dynamic calculation from real records
-          const completedOrders = allOrders.filter((o) => o.status === 'delivered');
+          // Dynamic calculation from real records filtered by financialPeriod
+          const nowTs = Date.now();
+          const startToday = new Date();
+          startToday.setHours(0, 0, 0, 0);
+          const completedOrders = allOrders.filter((o) => {
+            if (o.status !== 'delivered') return false;
+            if (financialPeriod === 'all_time') return true;
+            const ts = o.createdAt ? new Date(o.createdAt).getTime() : NaN;
+            if (Number.isNaN(ts)) return true;
+            if (financialPeriod === 'today') return ts >= startToday.getTime();
+            if (financialPeriod === 'this_week') return ts >= nowTs - 7 * 86400000;
+            if (financialPeriod === 'this_month') return ts >= nowTs - 30 * 86400000;
+            return true;
+          });
           const totalCustomerPlatformFees = completedOrders.length * PRICING_CONFIG.CUSTOMER_PLATFORM_FEE; // ₹9 per completed order
           const totalRestaurantCommissions = completedOrders.length * PRICING_CONFIG.RESTAURANT_COMMISSION_PER_ORDER; // ₹10 per completed order
           
@@ -2178,38 +2317,49 @@ export const AdminApp: React.FC = () => {
               border: '1px solid var(--color-border)'
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
               <div>
                 <h4 style={{ fontSize: '16px', fontWeight: 800 }}>
-                  Active Promotional Discount Codes
+                  Active Promotional Discount Codes ({coupons.length})
                 </h4>
                 <p style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
-                  Discounts automatically applied during customer checkout
+                  Discounts automatically applied during customer checkout (single-use per user enforced)
                 </p>
               </div>
 
-              <button
-                onClick={() => setIsCreateCouponOpen(true)}
-                style={{
-                  padding: '9px 16px',
-                  borderRadius: 'var(--radius-md)',
-                  backgroundColor: 'var(--color-primary)',
-                  color: '#FFFFFF',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  boxShadow: 'var(--shadow-glow)'
-                }}
-              >
-                <Plus size={15} />
-                <span>Create New Coupon</span>
-              </button>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <input
+                  type="text"
+                  value={couponSearch}
+                  onChange={(e) => setCouponSearch(e.target.value)}
+                  placeholder="Search coupon code..."
+                  style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--color-border)', backgroundColor: 'var(--color-surface-muted)', color: 'var(--color-text-main)', fontSize: '12px' }}
+                />
+                <button
+                  onClick={() => setIsCreateCouponOpen(true)}
+                  style={{
+                    padding: '9px 16px',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--color-primary)',
+                    color: '#FFFFFF',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    boxShadow: 'var(--shadow-glow)'
+                  }}
+                >
+                  <Plus size={15} />
+                  <span>Create New Coupon</span>
+                </button>
+              </div>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '14px' }}>
-              {coupons.map((c) => (
+              {coupons
+                .filter((c) => !couponSearch.trim() || c.code.toLowerCase().includes(couponSearch.trim().toLowerCase()) || c.title.toLowerCase().includes(couponSearch.trim().toLowerCase()))
+                .map((c) => (
                 <div
                   key={c.code}
                   style={{
@@ -2223,9 +2373,19 @@ export const AdminApp: React.FC = () => {
                     <span style={{ fontSize: '15px', fontWeight: 800, color: 'var(--color-primary)' }}>
                       {c.code}
                     </span>
-                    <span style={{ fontSize: '10px', fontWeight: 800, backgroundColor: 'var(--color-veg-bg)', color: 'var(--color-veg)', padding: '2px 6px', borderRadius: '4px' }}>
-                      ACTIVE
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <span style={{ fontSize: '10px', fontWeight: 800, backgroundColor: 'var(--color-veg-bg)', color: 'var(--color-veg)', padding: '2px 6px', borderRadius: '4px' }}>
+                        ACTIVE
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => deleteCoupon(c.code)}
+                        title="Delete Coupon"
+                        style={{ background: 'none', border: 'none', color: '#EF4444', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        Remove
+                      </button>
+                    </div>
                   </div>
                   <p style={{ fontSize: '12px', color: 'var(--color-text-main)', marginTop: '4px', fontWeight: 600 }}>
                     {c.title} • {c.description}
@@ -3266,10 +3426,10 @@ export const AdminApp: React.FC = () => {
                 [
                   {
                     id: user.id || 'CUST-001',
-                    name: `${user.name || 'Valued Customer'} (Active User)`,
-                    email: user.email || 'customer@g1bites.com',
+                    name: `${user.name || 'Customer'} (Active User)`,
+                    email: user.email || 'Not provided',
                     phone: user.phone || 'Not provided',
-                    avatar: user.avatarUrl || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80',
+                    avatar: user.avatarUrl || '',
                     tier: 'Standard Member',
                     tierColor: '#7F8C8D',
                     ordersCount: allOrders.length,
@@ -3290,11 +3450,30 @@ export const AdminApp: React.FC = () => {
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <img
-                      src={cust.avatar}
-                      alt={cust.name}
-                      style={{ width: '36px', height: '36px', borderRadius: '50%', objectFit: 'cover' }}
-                    />
+                    {cust.avatar ? (
+                      <img
+                        src={cust.avatar}
+                        alt={cust.name}
+                        style={{ width: '36px', height: '36px', borderRadius: '50%', objectFit: 'cover' }}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          width: '36px',
+                          height: '36px',
+                          borderRadius: '50%',
+                          backgroundColor: 'var(--color-primary-light)',
+                          color: 'var(--color-primary)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontWeight: 800,
+                          fontSize: '14px'
+                        }}
+                      >
+                        {cust.name.charAt(0).toUpperCase()}
+                      </div>
+                    )}
                     <div>
                       <div style={{ fontWeight: 700, color: 'var(--color-text-main)' }}>{cust.name}</div>
                       <div style={{ fontSize: '11px', color: 'var(--color-text-muted)' }}>{cust.email} • {cust.phone}</div>
@@ -3351,6 +3530,379 @@ export const AdminApp: React.FC = () => {
         {/* Tab 7: Support Tickets & Instant Refunds */}
         {activeTab === 'tickets' && (
           <div>
+            {/* Sub-tab Switcher: Rider Support Tickets vs Customer Refund Tickets */}
+            <div style={{ display: 'flex', gap: '10px', marginBottom: '18px', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => setTicketSubTab('rider_tickets')}
+                  style={{
+                    padding: '9px 16px',
+                    borderRadius: 'var(--radius-md)',
+                    fontSize: '12.5px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    backgroundColor: ticketSubTab === 'rider_tickets' ? 'var(--color-primary)' : 'var(--color-surface)',
+                    color: ticketSubTab === 'rider_tickets' ? '#FFFFFF' : 'var(--color-text-main)',
+                    border: '1px solid var(--color-border)'
+                  }}
+                >
+                  🛵 Rider Support Tickets ({riderTickets.filter((t) => t.status === 'open' || t.status === 'in_progress').length} Active / {riderTickets.length} Total)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTicketSubTab('customer_refunds')}
+                  style={{
+                    padding: '9px 16px',
+                    borderRadius: 'var(--radius-md)',
+                    fontSize: '12.5px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    backgroundColor: ticketSubTab === 'customer_refunds' ? 'var(--color-primary)' : 'var(--color-surface)',
+                    color: ticketSubTab === 'customer_refunds' ? '#FFFFFF' : 'var(--color-text-main)',
+                    border: '1px solid var(--color-border)'
+                  }}
+                >
+                  🎫 Customer Refund Tickets ({tickets.filter((t) => t.status === 'Open').length} Open)
+                </button>
+              </div>
+
+              {ticketSubTab === 'rider_tickets' && (
+                <button
+                  type="button"
+                  onClick={() => refreshRiderTickets()}
+                  style={{
+                    padding: '7px 12px',
+                    borderRadius: 'var(--radius-sm)',
+                    backgroundColor: 'var(--color-surface)',
+                    border: '1px solid var(--color-border)',
+                    color: 'var(--color-text-main)',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  ↻ Sync Tickets
+                </button>
+              )}
+            </div>
+
+            {ticketSubTab === 'rider_tickets' && (() => {
+              const filteredRiderTickets = riderTickets.filter((t) => {
+                if (riderTicketFilter !== 'all' && t.status !== riderTicketFilter) return false;
+                if (riderTicketSearch.trim()) {
+                  const q = riderTicketSearch.toLowerCase();
+                  return (
+                    t.id.toLowerCase().includes(q) ||
+                    t.riderName.toLowerCase().includes(q) ||
+                    t.riderPhone.toLowerCase().includes(q) ||
+                    t.subject.toLowerCase().includes(q) ||
+                    (t.orderId || '').toLowerCase().includes(q)
+                  );
+                }
+                return true;
+              });
+              const activeTicket =
+                riderTickets.find((t) => t.id === selectedRiderTicketId) ||
+                filteredRiderTickets[0] ||
+                null;
+
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                    <div>
+                      <h3 style={{ fontSize: '18px', fontWeight: 800, margin: 0 }}>Rider Support Ticket Queue</h3>
+                      <p style={{ fontSize: '12px', color: 'var(--color-text-muted)', margin: '2px 0 0' }}>
+                        Review, reply, add resolution notes, and update status for delivery partner tickets.
+                      </p>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Search ticket ID, rider, phone, order..."
+                      value={riderTicketSearch}
+                      onChange={(e) => setRiderTicketSearch(e.target.value)}
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: 'var(--radius-md)',
+                        border: '1px solid var(--color-border)',
+                        backgroundColor: 'var(--color-surface)',
+                        color: 'var(--color-text-main)',
+                        fontSize: '12px',
+                        minWidth: '240px'
+                      }}
+                    />
+                  </div>
+
+                  {/* Filter Pills */}
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    {(['all', 'open', 'in_progress', 'resolved', 'closed'] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setRiderTicketFilter(st)}
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: 'var(--radius-full)',
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          border: '1px solid var(--color-border)',
+                          backgroundColor: riderTicketFilter === st ? 'var(--color-primary)' : 'var(--color-surface)',
+                          color: riderTicketFilter === st ? '#FFFFFF' : 'var(--color-text-main)',
+                          cursor: 'pointer',
+                          textTransform: 'uppercase'
+                        }}
+                      >
+                        {st.replace('_', ' ')} ({st === 'all' ? riderTickets.length : riderTickets.filter((t) => t.status === st).length})
+                      </button>
+                    ))}
+                  </div>
+
+                  {filteredRiderTickets.length === 0 ? (
+                    <div style={{ padding: '40px 20px', textAlign: 'center', backgroundColor: 'var(--color-surface)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)' }}>
+                      <div style={{ fontSize: '28px', marginBottom: '8px' }}>🛵</div>
+                      <h4 style={{ fontSize: '15px', fontWeight: 700, margin: 0 }}>No rider tickets match this filter</h4>
+                      <p style={{ fontSize: '12px', color: 'var(--color-text-muted)', margin: '4px 0 0' }}>
+                        Tickets raised from the Rider App Support section will appear here in real time.
+                      </p>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px', alignItems: 'start' }}>
+                      {/* Left: Ticket List */}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        {filteredRiderTickets.map((t) => {
+                          const isSelected = activeTicket?.id === t.id;
+                          return (
+                            <div
+                              key={t.id}
+                              onClick={() => {
+                                setSelectedRiderTicketId(t.id);
+                                setAdminTicketNote(t.adminNotes || '');
+                              }}
+                              style={{
+                                padding: '14px',
+                                borderRadius: 'var(--radius-md)',
+                                backgroundColor: 'var(--color-surface)',
+                                border: isSelected ? '2px solid var(--color-primary)' : '1px solid var(--color-border)',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '6px'
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                  <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--color-primary)' }}>{t.id}</span>
+                                  <span
+                                    style={{
+                                      fontSize: '10px',
+                                      fontWeight: 800,
+                                      padding: '2px 7px',
+                                      borderRadius: '4px',
+                                      textTransform: 'uppercase',
+                                      backgroundColor:
+                                        t.status === 'open'
+                                          ? 'rgba(231, 76, 60, 0.15)'
+                                          : t.status === 'in_progress'
+                                          ? 'rgba(245, 158, 11, 0.15)'
+                                          : t.status === 'resolved'
+                                          ? 'rgba(46, 204, 113, 0.15)'
+                                          : 'rgba(156, 163, 175, 0.18)',
+                                      color:
+                                        t.status === 'open'
+                                          ? '#E74C3C'
+                                          : t.status === 'in_progress'
+                                          ? '#F59E0B'
+                                          : t.status === 'resolved'
+                                          ? 'var(--color-veg)'
+                                          : '#9CA3AF'
+                                    }}
+                                  >
+                                    {t.status.replace('_', ' ')}
+                                  </span>
+                                  <span style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', color: t.priority === 'urgent' ? '#EF4444' : t.priority === 'high' ? '#F59E0B' : 'var(--color-text-muted)' }}>
+                                    • {t.priority}
+                                  </span>
+                                </div>
+                                <span style={{ fontSize: '10.5px', color: 'var(--color-text-muted)' }}>
+                                  {new Date(t.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </span>
+                              </div>
+                              <div style={{ fontSize: '13.5px', fontWeight: 800, color: 'var(--color-text-main)' }}>
+                                {t.subject}
+                              </div>
+                              <div style={{ fontSize: '11.5px', color: 'var(--color-text-muted)' }}>
+                                <b>{t.riderName}</b> {t.riderPhone ? `(${t.riderPhone})` : ''} • {t.category.replace('_', ' ')}
+                                {t.orderId ? ` • #${t.orderId}` : ''}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Right: Selected Ticket Detail & Actions */}
+                      {activeTicket && (
+                        <div
+                          style={{
+                            padding: '18px',
+                            borderRadius: 'var(--radius-lg)',
+                            backgroundColor: 'var(--color-surface)',
+                            border: '1px solid var(--color-border)',
+                            boxShadow: 'var(--shadow-sm)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '12px'
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', flexWrap: 'wrap' }}>
+                            <div>
+                              <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--color-primary)' }}>
+                                {activeTicket.id} • {activeTicket.category.replace('_', ' ').toUpperCase()}
+                              </span>
+                              <h4 style={{ fontSize: '16px', fontWeight: 800, margin: '4px 0' }}>{activeTicket.subject}</h4>
+                              <div style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
+                                Rider: <b>{activeTicket.riderName}</b> {activeTicket.riderPhone ? `• ${activeTicket.riderPhone}` : ''}
+                                {activeTicket.orderId ? ` • Order #${activeTicket.orderId}` : ''}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Status Controls */}
+                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                            {(['open', 'in_progress', 'resolved', 'closed'] as const).map((st) => (
+                              <button
+                                key={st}
+                                type="button"
+                                onClick={() => updateRiderTicketStatus(activeTicket.id, st, adminTicketNote || undefined)}
+                                style={{
+                                  padding: '6px 11px',
+                                  borderRadius: 'var(--radius-sm)',
+                                  fontSize: '11px',
+                                  fontWeight: 700,
+                                  textTransform: 'uppercase',
+                                  cursor: 'pointer',
+                                  backgroundColor: activeTicket.status === st ? 'var(--color-primary)' : 'var(--color-surface-muted)',
+                                  color: activeTicket.status === st ? '#FFFFFF' : 'var(--color-text-main)',
+                                  border: '1px solid var(--color-border)'
+                                }}
+                              >
+                                {st.replace('_', ' ')}
+                              </button>
+                            ))}
+                          </div>
+
+                          {/* Admin Resolution Note */}
+                          <div style={{ display: 'flex', gap: '8px' }}>
+                            <input
+                              type="text"
+                              placeholder="Resolution note (visible to rider)..."
+                              value={adminTicketNote}
+                              onChange={(e) => setAdminTicketNote(e.target.value)}
+                              style={{
+                                flex: 1,
+                                padding: '8px 10px',
+                                borderRadius: 'var(--radius-sm)',
+                                border: '1px solid var(--color-border)',
+                                backgroundColor: 'var(--color-bg)',
+                                color: 'var(--color-text-main)',
+                                fontSize: '12px'
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => updateRiderTicketStatus(activeTicket.id, activeTicket.status, adminTicketNote)}
+                              style={{
+                                padding: '8px 12px',
+                                borderRadius: 'var(--radius-sm)',
+                                backgroundColor: 'var(--color-surface-muted)',
+                                border: '1px solid var(--color-border)',
+                                color: 'var(--color-text-main)',
+                                fontSize: '11.5px',
+                                fontWeight: 700,
+                                cursor: 'pointer'
+                              }}
+                            >
+                              Save Note
+                            </button>
+                          </div>
+
+                          {/* Conversation Thread */}
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '260px', overflowY: 'auto', padding: '10px', backgroundColor: 'var(--color-bg)', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border-subtle)' }}>
+                            {activeTicket.messages.map((m) => {
+                              const isAdmin = m.sender === 'admin';
+                              return (
+                                <div
+                                  key={m.id}
+                                  style={{
+                                    alignSelf: isAdmin ? 'flex-end' : 'flex-start',
+                                    maxWidth: '85%',
+                                    padding: '8px 12px',
+                                    borderRadius: isAdmin ? '12px 12px 2px 12px' : '12px 12px 12px 2px',
+                                    backgroundColor: isAdmin ? 'var(--color-primary)' : 'var(--color-surface)',
+                                    color: isAdmin ? '#FFFFFF' : 'var(--color-text-main)',
+                                    border: isAdmin ? 'none' : '1px solid var(--color-border)',
+                                    fontSize: '12px'
+                                  }}
+                                >
+                                  <div style={{ fontSize: '10px', fontWeight: 700, opacity: 0.8, marginBottom: '2px' }}>
+                                    {isAdmin ? 'Admin Support' : m.senderName} • {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                  </div>
+                                  <div style={{ whiteSpace: 'pre-line' }}>{m.text}</div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {/* Admin Reply Form */}
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              if (!adminTicketReply.trim()) return;
+                              replyToRiderTicket(activeTicket.id, 'admin', user?.name || 'Admin Fleet Ops', adminTicketReply.trim());
+                              setAdminTicketReply('');
+                            }}
+                            style={{ display: 'flex', gap: '8px' }}
+                          >
+                            <input
+                              type="text"
+                              placeholder="Reply to rider..."
+                              value={adminTicketReply}
+                              onChange={(e) => setAdminTicketReply(e.target.value)}
+                              style={{
+                                flex: 1,
+                                padding: '9px 12px',
+                                borderRadius: 'var(--radius-md)',
+                                border: '1px solid var(--color-border)',
+                                backgroundColor: 'var(--color-bg)',
+                                color: 'var(--color-text-main)',
+                                fontSize: '12.5px'
+                              }}
+                            />
+                            <button
+                              type="submit"
+                              disabled={!adminTicketReply.trim()}
+                              style={{
+                                padding: '9px 16px',
+                                borderRadius: 'var(--radius-md)',
+                                backgroundColor: adminTicketReply.trim() ? 'var(--color-primary)' : 'var(--color-surface-muted)',
+                                color: adminTicketReply.trim() ? '#FFFFFF' : 'var(--color-text-muted)',
+                                fontSize: '12px',
+                                fontWeight: 700,
+                                cursor: adminTicketReply.trim() ? 'pointer' : 'default'
+                              }}
+                            >
+                              Send Reply
+                            </button>
+                          </form>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {ticketSubTab === 'customer_refunds' && (
+            <>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
               <div>
                 <h3 style={{ fontSize: '18px', fontWeight: 800 }}>Support Complaint Tickets & Instant Refunds</h3>
@@ -3504,6 +4056,262 @@ export const AdminApp: React.FC = () => {
                   </div>
                 </div>
               )))}
+            </div>
+            </>
+            )}
+          </div>
+        )}
+
+        {/* Tab 8: Rider Gear Store & Orders Management */}
+        {activeTab === 'rider_store' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            <div>
+              <h3 style={{ fontSize: '18px', fontWeight: 800, margin: 0 }}>Rider Gear Store &amp; Order Fulfillment</h3>
+              <p style={{ fontSize: '12px', color: 'var(--color-text-muted)', margin: '2px 0 0' }}>
+                Manage rider orders for bags, t-shirts, windcheaters, and raincoats, plus inventory &amp; pricing.
+              </p>
+            </div>
+
+            {/* Gear Orders Section */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {(['all', 'pending', 'approved', 'packed', 'dispatched', 'delivered', 'cancelled'] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setGearOrderFilter(st)}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: 'var(--radius-full)',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      textTransform: 'uppercase',
+                      cursor: 'pointer',
+                      border: '1px solid var(--color-border)',
+                      backgroundColor: gearOrderFilter === st ? 'var(--color-primary)' : 'var(--color-surface)',
+                      color: gearOrderFilter === st ? '#FFFFFF' : 'var(--color-text-main)'
+                    }}
+                  >
+                    {st} ({st === 'all' ? riderGearOrders.length : riderGearOrders.filter((o) => o.status === st).length})
+                  </button>
+                ))}
+              </div>
+
+              {riderGearOrders.filter((o) => gearOrderFilter === 'all' || o.status === gearOrderFilter).length === 0 ? (
+                <div style={{ padding: '32px 20px', textAlign: 'center', backgroundColor: 'var(--color-surface)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)' }}>
+                  <div style={{ fontSize: '28px', marginBottom: '6px' }}>🎒</div>
+                  <div style={{ fontSize: '14px', fontWeight: 700 }}>No rider gear orders in this view</div>
+                  <p style={{ fontSize: '12px', color: 'var(--color-text-muted)', margin: '4px 0 0' }}>
+                    Orders placed from the Rider Store will appear here for approval and dispatch.
+                  </p>
+                </div>
+              ) : (
+                riderGearOrders
+                  .filter((o) => gearOrderFilter === 'all' || o.status === gearOrderFilter)
+                  .map((ord) => (
+                    <div
+                      key={ord.id}
+                      style={{
+                        backgroundColor: 'var(--color-surface)',
+                        borderRadius: 'var(--radius-lg)',
+                        border: '1px solid var(--color-border)',
+                        padding: '16px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '10px'
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <span style={{ fontSize: '13px', fontWeight: 800, color: 'var(--color-primary)' }}>{ord.id}</span>
+                          <span style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', padding: '2px 8px', borderRadius: '4px', backgroundColor: 'var(--color-surface-muted)' }}>
+                            {ord.status}
+                          </span>
+                        </div>
+                        <span style={{ fontSize: '14px', fontWeight: 900 }}>₹{ord.totalAmount}</span>
+                      </div>
+
+                      <div style={{ fontSize: '12.5px', color: 'var(--color-text-main)' }}>
+                        <b>{ord.riderName}</b> {ord.riderPhone ? `(${ord.riderPhone})` : ''} • {ord.deliveryAddress} •{' '}
+                        <span style={{ color: 'var(--color-text-muted)' }}>
+                          {ord.paymentMethod === 'deduct_from_payout' ? 'Payout Deduction' : 'COD'}
+                        </span>
+                      </div>
+
+                      <div style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
+                        Items: {ord.items.map((i) => `${i.quantity}x ${i.name}${i.size ? ` (${i.size})` : ''}`).join(', ')}
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                        <input
+                          type="text"
+                          placeholder="Tracking / hub pickup note..."
+                          value={gearTrackingNotes[ord.id] ?? ord.trackingNote ?? ''}
+                          onChange={(e) => setGearTrackingNotes((prev) => ({ ...prev, [ord.id]: e.target.value }))}
+                          style={{
+                            flex: 1,
+                            minWidth: '180px',
+                            padding: '7px 10px',
+                            borderRadius: '6px',
+                            border: '1px solid var(--color-border)',
+                            backgroundColor: 'var(--color-bg)',
+                            color: 'var(--color-text-main)',
+                            fontSize: '12px'
+                          }}
+                        />
+                        {(['approved', 'packed', 'dispatched', 'delivered', 'cancelled'] as const).map((nextSt) => (
+                          <button
+                            key={nextSt}
+                            type="button"
+                            onClick={() => updateRiderGearOrderStatus(ord.id, nextSt, gearTrackingNotes[ord.id] ?? ord.trackingNote)}
+                            style={{
+                              padding: '6px 10px',
+                              borderRadius: '6px',
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              textTransform: 'capitalize',
+                              cursor: 'pointer',
+                              border: '1px solid var(--color-border)',
+                              backgroundColor: ord.status === nextSt ? 'var(--color-primary)' : 'var(--color-surface-muted)',
+                              color: ord.status === nextSt ? '#FFFFFF' : 'var(--color-text-main)'
+                            }}
+                          >
+                            {nextSt}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))
+              )}
+            </div>
+
+            {/* Catalog & Inventory Management */}
+            <div
+              style={{
+                backgroundColor: 'var(--color-surface)',
+                borderRadius: 'var(--radius-lg)',
+                border: '1px solid var(--color-border)',
+                padding: '16px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '12px'
+              }}
+            >
+              <h4 style={{ fontSize: '15px', fontWeight: 800, margin: 0 }}>Gear Catalog &amp; Inventory</h4>
+
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <input
+                  type="text"
+                  placeholder="New gear item name..."
+                  value={newGearName}
+                  onChange={(e) => setNewGearName(e.target.value)}
+                  style={{ flex: 2, minWidth: '180px', padding: '8px 10px', borderRadius: '6px', border: '1px solid var(--color-border)', backgroundColor: 'var(--color-bg)', color: 'var(--color-text-main)', fontSize: '12px' }}
+                />
+                <input
+                  type="number"
+                  placeholder="Price ₹"
+                  value={newGearPrice}
+                  onChange={(e) => setNewGearPrice(e.target.value)}
+                  style={{ width: '90px', padding: '8px 10px', borderRadius: '6px', border: '1px solid var(--color-border)', backgroundColor: 'var(--color-bg)', color: 'var(--color-text-main)', fontSize: '12px' }}
+                />
+                <input
+                  type="number"
+                  placeholder="Stock"
+                  value={newGearStock}
+                  onChange={(e) => setNewGearStock(e.target.value)}
+                  style={{ width: '80px', padding: '8px 10px', borderRadius: '6px', border: '1px solid var(--color-border)', backgroundColor: 'var(--color-bg)', color: 'var(--color-text-main)', fontSize: '12px' }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newGearName.trim() || !Number(newGearPrice)) return;
+                    addRiderGearProduct({
+                      name: newGearName.trim(),
+                      category: 'accessory',
+                      description: 'Official G1 Bites rider gear item.',
+                      price: Number(newGearPrice),
+                      sizes: ['M', 'L', 'XL'],
+                      emoji: '📦',
+                      inStock: Number(newGearStock) > 0,
+                      stockCount: Number(newGearStock) || 0
+                    });
+                    setNewGearName('');
+                    setNewGearPrice('');
+                  }}
+                  style={{
+                    padding: '8px 14px',
+                    borderRadius: '6px',
+                    backgroundColor: 'var(--color-primary)',
+                    color: '#FFFFFF',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  + Add Item
+                </button>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '10px' }}>
+                {riderGearCatalog.map((prod) => (
+                  <div
+                    key={prod.id}
+                    style={{
+                      padding: '12px',
+                      borderRadius: '10px',
+                      backgroundColor: 'var(--color-surface-muted)',
+                      border: '1px solid var(--color-border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '13px', fontWeight: 800 }}>
+                        {prod.emoji} {prod.name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateRiderGearProduct(prod.id, { inStock: !prod.inStock })}
+                        style={{
+                          padding: '3px 8px',
+                          borderRadius: '4px',
+                          fontSize: '10px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          backgroundColor: prod.inStock ? 'rgba(46, 204, 113, 0.16)' : 'rgba(231, 76, 60, 0.16)',
+                          color: prod.inStock ? '#10B981' : '#EF4444'
+                        }}
+                      >
+                        {prod.inStock ? 'IN STOCK' : 'OUT OF STOCK'}
+                      </button>
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '12px' }}>
+                      <label>
+                        ₹{' '}
+                        <input
+                          type="number"
+                          value={prod.price}
+                          onChange={(e) => updateRiderGearProduct(prod.id, { price: Number(e.target.value) || 0 })}
+                          style={{ width: '70px', padding: '4px 6px', borderRadius: '4px', border: '1px solid var(--color-border)', backgroundColor: 'var(--color-surface)', color: 'var(--color-text-main)' }}
+                        />
+                      </label>
+                      <label>
+                        Stock:{' '}
+                        <input
+                          type="number"
+                          value={prod.stockCount}
+                          onChange={(e) => {
+                            const val = Math.max(0, Number(e.target.value) || 0);
+                            updateRiderGearProduct(prod.id, { stockCount: val, inStock: val > 0 });
+                          }}
+                          style={{ width: '65px', padding: '4px 6px', borderRadius: '4px', border: '1px solid var(--color-border)', backgroundColor: 'var(--color-surface)', color: 'var(--color-text-main)' }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         )}
@@ -5052,6 +5860,7 @@ export const AdminApp: React.FC = () => {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

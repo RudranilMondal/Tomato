@@ -95,6 +95,16 @@ export const RiderSelfieModal: React.FC<RiderSelfieModalProps> = ({
     };
   }, []);
 
+  // Attach MediaStream to <video> once it mounts in 'active' state
+  useEffect(() => {
+    if (cameraState === 'active' && !capturedPhoto && videoRef.current && streamRef.current) {
+      if (videoRef.current.srcObject !== streamRef.current) {
+        videoRef.current.srcObject = streamRef.current;
+      }
+      videoRef.current.play().catch(() => {});
+    }
+  }, [cameraState, capturedPhoto]);
+
   // Countdown timer for 10-minute grace period
   useEffect(() => {
     const expireTime = new Date(prompt.expiresAt).getTime();
@@ -435,6 +445,9 @@ export const RiderSelfieModal: React.FC<RiderSelfieModalProps> = ({
                   autoPlay
                   playsInline
                   muted
+                  onLoadedMetadata={() => {
+                    videoRef.current?.play().catch(() => {});
+                  }}
                   style={{
                     width: '100%',
                     height: '100%',

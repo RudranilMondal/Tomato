@@ -3,7 +3,6 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useTomattto } from './context/TomatttoContext';
 import { DeviceFrame } from './components/DeviceFrame';
 import { CustomerApp } from './components/customer/CustomerApp';
-import { EcosystemDock } from './components/EcosystemDock';
 import { DemoWalkthroughBar } from './components/DemoWalkthroughBar';
 import { PwaInstallPrompt } from './components/common/PwaInstallPrompt';
 import { RouteLoadingFallback, ErrorBoundary } from './components/common/LoadingFallback';
@@ -140,9 +139,6 @@ export const AppContent: React.FC = () => {
     >
       {/* Route Synchronization Helper */}
       <RouteSync />
-
-      {/* Modern Floating Desktop Ecosystem Switcher (Hidden on Mobile, Legal Pages & Locked Portals) */}
-      {!LOCKED_PORTAL && !isLegalRoute && <EcosystemDock />}
 
       {/* Main Routed Viewport */}
       <main style={{ flex: 1, display: 'flex', flexDirection: 'column', width: '100%', height: '100%' }}>

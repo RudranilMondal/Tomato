@@ -505,6 +505,107 @@ export interface PlatformFinancialMetrics {
   allocatedStarterKits: number;
 }
 
+// ==========================================
+// RIDER SUPPORT TICKET SYSTEM TYPES
+// ==========================================
+
+export type RiderTicketCategory =
+  | 'payout_dispute'
+  | 'order_issue'
+  | 'customer_issue'
+  | 'kyc_documents'
+  | 'vehicle_sos'
+  | 'app_bug'
+  | 'other';
+
+export type RiderTicketPriority = 'low' | 'medium' | 'high' | 'urgent';
+export type RiderTicketStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
+
+export interface RiderTicketMessage {
+  id: string;
+  sender: 'rider' | 'admin';
+  senderName: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface RiderSupportTicket {
+  id: string;
+  riderId: string;
+  riderName: string;
+  riderPhone: string;
+  category: RiderTicketCategory;
+  priority: RiderTicketPriority;
+  status: RiderTicketStatus;
+  subject: string;
+  description: string;
+  orderId?: string;
+  createdAt: string;
+  updatedAt: string;
+  adminNotes?: string;
+  messages: RiderTicketMessage[];
+}
+
+// ==========================================
+// RIDER GEAR STORE TYPES
+// ==========================================
+
+export type RiderGearCategory = 'bag' | 'tshirt' | 'windcheater' | 'raincoat' | 'accessory';
+export type RiderGearOrderStatus = 'pending' | 'approved' | 'packed' | 'dispatched' | 'delivered' | 'cancelled';
+
+export interface RiderGearProduct {
+  id: string;
+  name: string;
+  category: RiderGearCategory;
+  description: string;
+  price: number;
+  sizes?: string[];
+  emoji: string;
+  inStock: boolean;
+  stockCount: number;
+}
+
+export interface RiderGearOrderItem {
+  productId: string;
+  name: string;
+  size?: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface RiderGearOrder {
+  id: string;
+  riderId: string;
+  riderName: string;
+  riderPhone: string;
+  deliveryAddress: string;
+  items: RiderGearOrderItem[];
+  totalAmount: number;
+  paymentMethod: 'cod' | 'deduct_from_payout';
+  status: RiderGearOrderStatus;
+  createdAt: string;
+  updatedAt: string;
+  trackingNote?: string;
+}
+
+// ==========================================
+// ZONAL OPERATIONS & GEOFENCING TYPES
+// ==========================================
+
+export type ZoneOperationMode = 'active' | 'stopped' | 'exclusive_only';
+
+export interface OperationalZone {
+  id: string;
+  name: string;
+  city: string;
+  lat: number;
+  lng: number;
+  radiusKm: number;
+  mode: ZoneOperationMode;
+  reason?: string;
+  updatedAt: string;
+}
+
 
 
 

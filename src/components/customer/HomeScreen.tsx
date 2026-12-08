@@ -1,5 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { Geolocation } from '@capacitor/geolocation';
 import { useTomattto } from '../../context/TomatttoContext';
+import { detectAddressFromGps } from '../../lib/maps';
 import { CUISINES } from '../../data/mockData';
 import { Restaurant } from '../../types';
 import { NotificationsModal } from './NotificationsModal';
@@ -22,6 +25,7 @@ import {
   Mic
 } from 'lucide-react';
 import { DietaryBadge } from '../common/DietaryBadge';
+import { UserAvatar } from '../common/UserAvatar';
 
 interface HomeScreenProps {
   onOpenLocation: () => void;
@@ -37,6 +41,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenLocation, onOpenSe
     setSelectedRestaurant,
     setCustomerScreen,
     selectedAddress,
+    setSelectedAddress,
     cartTotal,
     itemCount,
     user,
@@ -91,6 +96,36 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenLocation, onOpenSe
     }, 3500);
     return () => clearInterval(timer);
   }, [banners.length]);
+
+  // Ask all app permissions (Location + Microphone) on Home opening and auto-set delivery location
+  const hasRequestedStartupPermsRef = useRef(false);
+  useEffect(() => {
+    if (!isLoggedIn || hasRequestedStartupPermsRef.current) return;
+    hasRequestedStartupPermsRef.current = true;
+
+    const initPermissionsAndLocation = async () => {
+      // 1. Request Microphone permission upfront for Voice Search
+      if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          stream.getTracks().forEach((t) => t.stop());
+        } catch {}
+      }
+
+      // 2. Request Location permission and auto-set delivery address
+      try {
+        if (Capacitor.isNativePlatform()) {
+          await Geolocation.requestPermissions();
+        }
+        const detected = await detectAddressFromGps();
+        if (detected?.formattedAddress) {
+          setSelectedAddress(detected.formattedAddress);
+        }
+      } catch {}
+    };
+
+    initPermissionsAndLocation();
+  }, [isLoggedIn, setSelectedAddress]);
 
   // Comprehensive multi-criteria filtering engine
   const filteredRestaurants = restaurants
@@ -289,13 +324,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenLocation, onOpenSe
                 }}
                 title="View Profile & Settings"
               >
-                {user.avatarUrl ? (
-                  <img src={user.avatarUrl} alt={user.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                ) : (
-                  <span style={{ fontSize: '13px', fontWeight: 800, color: 'var(--color-primary)' }}>
-                    {(user.name || 'U').charAt(0).toUpperCase()}
-                  </span>
-                )}
+                <UserAvatar src={user.avatarUrl} name={user.name} size={36} fallbackMode="initial" />
               </div>
             ) : (
               <button

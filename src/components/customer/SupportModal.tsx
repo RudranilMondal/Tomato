@@ -2,14 +2,13 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useTomattto } from '../../context/TomatttoContext';
 import {
   X,
+  ArrowLeft,
   HelpCircle,
   MessageSquare,
   ChevronDown,
   ChevronUp,
   Send,
-  Headphones,
-  CheckCheck,
-  Sparkles
+  Headphones
 } from 'lucide-react';
 
 interface SupportModalProps {
@@ -81,7 +80,10 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
           backgroundColor: 'var(--color-surface)',
           borderTopLeftRadius: 'var(--radius-xl)',
           borderTopRightRadius: 'var(--radius-xl)',
-          height: '85%',
+          height: '90%',
+          maxHeight: '90dvh',
+          minHeight: 0,
+          overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column',
           boxShadow: 'var(--shadow-lg)',
@@ -91,44 +93,74 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
         {/* Header */}
         <div
           style={{
-            padding: '16px 20px',
+            padding: '14px 16px',
             borderBottom: '1px solid var(--color-border)',
             display: 'flex',
             justifyContent: 'space-between',
-            alignItems: 'center'
+            alignItems: 'center',
+            flexShrink: 0
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+            <button
+              onClick={() => {
+                if (activeTab === 'chat') {
+                  setActiveTab('faq');
+                } else {
+                  onClose();
+                }
+              }}
+              aria-label={activeTab === 'chat' ? 'Back to FAQs' : 'Go back'}
+              title={activeTab === 'chat' ? 'Back to FAQs' : 'Go back'}
+              style={{
+                padding: '6px',
+                borderRadius: '50%',
+                backgroundColor: 'var(--color-surface-muted)',
+                color: 'var(--color-text-main)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0
+              }}
+            >
+              <ArrowLeft size={18} />
+            </button>
             <div
               style={{
-                width: '36px',
-                height: '36px',
+                width: '34px',
+                height: '34px',
                 borderRadius: '50%',
                 backgroundColor: 'var(--color-primary-light)',
                 color: 'var(--color-primary)',
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'center'
+                justifyContent: 'center',
+                flexShrink: 0
               }}
             >
-              <Headphones size={18} />
+              <Headphones size={17} />
             </div>
 
-            <div>
-              <h3 style={{ fontSize: '16px', fontWeight: 800 }}>G1 Bites 24x7 Help Center</h3>
+            <div style={{ minWidth: 0 }}>
+              <h3 style={{ fontSize: '15px', fontWeight: 800 }}>G1 Bites 24x7 Help Center</h3>
               <p style={{ fontSize: '11px', color: 'var(--color-text-muted)' }}>
-                Instant answers & dedicated concierge support
+                {activeTab === 'chat' ? 'AI Concierge • Live Order & Menu Access' : 'Instant answers & dedicated concierge support'}
               </p>
             </div>
           </div>
 
           <button
             onClick={onClose}
+            aria-label="Close help center"
             style={{
               padding: '6px',
               borderRadius: '50%',
               backgroundColor: 'var(--color-surface-muted)',
-              color: 'var(--color-text-main)'
+              color: 'var(--color-text-main)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0
             }}
           >
             <X size={18} />
@@ -142,7 +174,8 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
             display: 'flex',
             gap: '8px',
             borderBottom: '1px solid var(--color-border-subtle)',
-            backgroundColor: 'var(--color-bg)'
+            backgroundColor: 'var(--color-bg)',
+            flexShrink: 0
           }}
         >
           <button
@@ -287,11 +320,13 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
           </div>
         ) : (
           /* Live Chat View */
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+          <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
             <div
               style={{
                 flex: 1,
+                minHeight: 0,
                 overflowY: 'auto',
+                WebkitOverflowScrolling: 'touch',
                 padding: '16px',
                 display: 'flex',
                 flexDirection: 'column',
@@ -326,7 +361,9 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
                         backgroundColor: isUser ? 'var(--color-primary)' : 'var(--color-surface)',
                         color: isUser ? '#FFFFFF' : 'var(--color-text-main)',
                         fontSize: '13px',
-                        lineHeight: 1.4,
+                        lineHeight: 1.45,
+                        whiteSpace: 'pre-line',
+                        wordBreak: 'break-word',
                         boxShadow: 'var(--shadow-sm)',
                         border: isUser ? 'none' : '1px solid var(--color-border)'
                       }}
@@ -345,16 +382,17 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
             {/* Quick Prompt Pills */}
             <div
               style={{
-                padding: '6px 12px',
+                padding: '8px 12px',
                 backgroundColor: 'var(--color-surface)',
                 borderTop: '1px solid var(--color-border)',
                 display: 'flex',
                 gap: '6px',
-                overflowX: 'auto'
+                overflowX: 'auto',
+                flexShrink: 0
               }}
               className="no-scrollbar"
             >
-              {['Where is my active order?', 'How to cancel?', 'Refund policy', 'Discount coupons'].map((chip, i) => (
+              {['Where is my order?', 'Check my cart', 'Best biryani nearby', 'Discount coupons'].map((chip, i) => (
                 <button
                   key={i}
                   onClick={() => sendSupportMessage(chip)}
@@ -378,12 +416,13 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
             <form
               onSubmit={handleSend}
               style={{
-                padding: '10px 14px',
+                padding: '10px 14px max(10px, env(safe-area-inset-bottom)) 14px',
                 backgroundColor: 'var(--color-surface)',
                 borderTop: '1px solid var(--color-border)',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '8px'
+                gap: '8px',
+                flexShrink: 0
               }}
             >
               <input

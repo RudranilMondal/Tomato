@@ -1,6 +1,11 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
+import { App as CapApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
+import { Geolocation } from '@capacitor/geolocation';
 import { useTomattto } from '../../context/TomatttoContext';
 import { RouteLoadingFallback } from '../common/LoadingFallback';
+import { LaunchSplash } from '../customer/LaunchSplash';
+import { UserAvatar } from '../common/UserAvatar';
 
 // Lazy-loaded heavy rider modules
 const RiderOnboardingWizard = lazy(() =>
@@ -21,7 +26,8 @@ import { UnifiedAuthModal } from '../auth/UnifiedAuthModal';
 import { RiderWelcomeScreen } from './RiderWelcomeScreen';
 import { RiderApplicationStatusScreen } from './RiderApplicationStatusScreen';
 import { RiderSection, RIDER_NAV_ITEMS } from './riderNavigation';
-import { RiderDrawer } from './RiderDrawer';
+import { RiderBottomNav } from './RiderBottomNav';
+import { RiderCompleteProfileModal } from './RiderCompleteProfileModal';
 import { RiderDashboardSection } from './sections/RiderDashboardSection';
 import { RiderRequestsSection } from './sections/RiderRequestsSection';
 import { RiderActiveRideSection } from './sections/RiderActiveRideSection';
@@ -29,6 +35,9 @@ import { RiderEarningsSection } from './sections/RiderEarningsSection';
 import { RiderDocumentsSection } from './sections/RiderDocumentsSection';
 import { RiderSupportSection } from './sections/RiderSupportSection';
 import { RiderProfileSection } from './sections/RiderProfileSection';
+import { RiderIdCardSection } from './sections/RiderIdCardSection';
+import { RiderAgreementSection } from './sections/RiderAgreementSection';
+import { RiderStoreSection } from './sections/RiderStoreSection';
 import {
   Menu,
   Bike,
@@ -105,7 +114,9 @@ export const RiderApp: React.FC = () => {
     submitSelfieVerification,
     dismissSelfieVerification,
     user,
-    persistedRiderApp
+    persistedRiderApp,
+    saveRiderProfileDetails,
+    setRiderOnboardingStatus
   } = useTomattto();
 
   const [isRegistering, setIsRegistering] = useState(false);
@@ -124,7 +135,67 @@ export const RiderApp: React.FC = () => {
   const [isOnboardingPreview, setIsOnboardingPreview] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [activeSection, setActiveSection] = useState<RiderSection>('dashboard');
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [isCompleteProfileOpen, setIsCompleteProfileOpen] = useState(false);
+  const [showLaunchSplash, setShowLaunchSplash] = useState(true);
+
+  // Scope Rider royal-purple theme (#390069) without affecting Customer, Partner, or Admin
+  // and request all required runtime permissions (Camera, Location, Microphone, Notifications) on opening
+  useEffect(() => {
+    document.documentElement.setAttribute('data-portal', 'rider');
+    try {
+      (window as any).G1NativeSystem?.setLightStatusBar(true);
+    } catch {}
+
+    // Request all permissions on Rider app opening
+    try {
+      (window as any).G1NativeSystem?.requestAllPermissions?.();
+    } catch {}
+    if (Capacitor.isNativePlatform()) {
+      Geolocation.requestPermissions().catch(() => {});
+    } else if (typeof navigator !== 'undefined') {
+      try {
+        navigator.geolocation?.getCurrentPosition?.(() => {}, () => {});
+      } catch {}
+    }
+    if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {});
+    }
+
+    return () => {
+      document.documentElement.removeAttribute('data-portal');
+    };
+  }, []);
+
+  const handleRiderBack = useCallback((): boolean => {
+    if (isCompleteProfileOpen) { return true; }
+    if (isAuthModalOpen) { setIsAuthModalOpen(false); return true; }
+    if (isOnboardingOpen) { setIsOnboardingOpen(false); return true; }
+    if (isProfileModalOpen) { setIsProfileModalOpen(false); return true; }
+    if (isKycModalOpen) { setIsKycModalOpen(false); return true; }
+    if (isTripsModalOpen) { setIsTripsModalOpen(false); return true; }
+    if (isSosModalOpen) { setIsSosModalOpen(false); return true; }
+    if (isEarningsModalOpen) { setIsEarningsModalOpen(false); return true; }
+    if (isProofModalOpen) { setIsProofModalOpen(false); return true; }
+    if (isRouteModalOpen) { setIsRouteModalOpen(false); return true; }
+    if (isRegistering) { setIsRegistering(false); return true; }
+    if (activeSection !== 'dashboard') { setActiveSection('dashboard'); return true; }
+    return false;
+  }, [
+    isCompleteProfileOpen, isAuthModalOpen, isOnboardingOpen, isProfileModalOpen,
+    isKycModalOpen, isTripsModalOpen, isSosModalOpen, isEarningsModalOpen,
+    isProofModalOpen, isRouteModalOpen, isRegistering, activeSection
+  ]);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let handle: { remove: () => Promise<void> } | null = null;
+    CapApp.addListener('backButton', () => {
+      if (!handleRiderBack()) {
+        CapApp.minimizeApp();
+      }
+    }).then((h) => { handle = h; });
+    return () => { handle?.remove(); };
+  }, [handleRiderBack]);
 
   const order = activeRiderOrder || riderDeliveryRequest || currentOrder;
   const riderName =
@@ -218,6 +289,19 @@ export const RiderApp: React.FC = () => {
     }
   };
 
+  if (showLaunchSplash) {
+    return (
+      <LaunchSplash
+        imageSrc="/splash-rider.jpg"
+        title="G1 Bites Rider"
+        subtitle="Deliver Freshness, Earn Every Trip"
+        accentGradient="linear-gradient(180deg, rgba(92, 1, 34, 0.86) 0%, rgba(58, 0, 21, 0.95) 100%)"
+        durationMs={3000}
+        onFinish={() => setShowLaunchSplash(false)}
+      />
+    );
+  }
+
   // 1. If currently in registration wizard flow:
   if (isRegistering) {
     return (
@@ -252,10 +336,41 @@ export const RiderApp: React.FC = () => {
             isOpen={isAuthModalOpen}
             onClose={() => setIsAuthModalOpen(false)}
             role="rider"
-            onSuccess={() => {
+            onSuccess={(authData) => {
               setIsAuthModalOpen(false);
-              loginDemoRider();
-              setToast({ type: 'success', message: 'Logged in as Vikram Singh (Approved Demo Rider)' });
+              const loggedEmail = authData?.user?.email || user?.email;
+              const loggedPhone = authData?.user?.phoneNumber || authData?.user?.phone || user?.phone;
+              const existingApp = allRiderApplications.find(
+                (a) =>
+                  !a.isDemo &&
+                  ((loggedEmail && a.email?.toLowerCase() === loggedEmail.toLowerCase()) ||
+                    (loggedPhone && a.phone === loggedPhone))
+              );
+              const hasRequiredDetails = Boolean(
+                existingApp?.fullName &&
+                  existingApp?.phone &&
+                  existingApp?.city &&
+                  existingApp?.bloodGroup
+              );
+              if (hasRequiredDetails && existingApp) {
+                setRiderOnboardingStatus('approved');
+                setToast({ type: 'success', message: `Welcome back, ${existingApp.fullName}!` });
+              } else {
+                setIsCompleteProfileOpen(true);
+              }
+            }}
+          />
+          <RiderCompleteProfileModal
+            isOpen={isCompleteProfileOpen}
+            initialData={{
+              fullName: user?.name && user.name !== 'Valued Customer' ? user.name : '',
+              phone: user?.phone || '',
+              email: user?.email || ''
+            }}
+            onSave={(details) => {
+              saveRiderProfileDetails({ ...details, approveOnboarding: true });
+              setIsCompleteProfileOpen(false);
+              setToast({ type: 'success', message: `Welcome, ${details.fullName}! Rider profile saved.` });
             }}
           />
         </div>
@@ -293,6 +408,8 @@ export const RiderApp: React.FC = () => {
     <div
       style={{
         flex: 1,
+        minHeight: 0,
+        overflow: 'hidden',
         backgroundColor: 'var(--color-bg)',
         display: 'flex',
         flexDirection: 'column',
@@ -302,41 +419,38 @@ export const RiderApp: React.FC = () => {
       {/* Rider Header with Hamburger Menu and Persistent Controls */}
       <header
         style={{
-          backgroundColor: '#1E1E24',
+          background: 'linear-gradient(135deg, #3A0015 0%, #5C0122 100%)',
           color: '#FFFFFF',
-          padding: '12px 16px',
+          padding: '12px 14px',
           boxShadow: 'var(--shadow-sm)',
-          borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-          position: 'sticky',
-          top: 0,
+          borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
+          flexShrink: 0,
           zIndex: 30
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
-          {/* Left: Hamburger Button + Section Title & Live Context Badge */}
+          {/* Left: G1 Bites Brand Badge + Section Title & Live Context Badge */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
-            <button
-              type="button"
-              onClick={() => setIsDrawerOpen(true)}
-              aria-label="Open Navigation Menu"
+            <div
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                width: '38px',
-                height: '38px',
-                borderRadius: '8px',
-                backgroundColor: 'rgba(255, 255, 255, 0.08)',
-                border: '1px solid rgba(255, 255, 255, 0.15)',
-                color: '#FFFFFF',
-                cursor: 'pointer',
+                width: '36px',
+                height: '36px',
+                borderRadius: '10px',
+                overflow: 'hidden',
                 flexShrink: 0,
-                transition: 'background-color 0.15s ease'
+                boxShadow: '0 2px 8px rgba(0, 0, 0, 0.25)'
               }}
-              title="Open Navigation Menu (7 Sections)"
+              title="G1 Bites Rider"
             >
-              <Menu size={20} />
-            </button>
+              <img
+                src="/logo-rider.png"
+                alt="G1 Bites"
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+              />
+            </div>
 
             <div style={{ minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'nowrap' }}>
@@ -399,28 +513,28 @@ export const RiderApp: React.FC = () => {
             </div>
           </div>
 
-          {/* Right: Quick SOS, Duty Switch, Profile Shortcut */}
+          {/* Right: Quick Help & Safety, Duty Switch, Profile Shortcut */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-            {/* SOS Emergency button */}
+            {/* Dedicated Help & Safety Section button */}
             <button
-              onClick={() => setIsSosModalOpen(true)}
+              onClick={() => setActiveSection('support')}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '3px',
-                padding: '6px 9px',
+                gap: '4px',
+                padding: '6px 10px',
                 borderRadius: 'var(--radius-full)',
-                backgroundColor: 'rgba(231, 76, 60, 0.15)',
-                color: '#FF6B6B',
-                border: '1px solid rgba(231, 76, 60, 0.3)',
+                backgroundColor: activeSection === 'support' ? 'var(--color-primary)' : 'rgba(231, 76, 60, 0.16)',
+                color: activeSection === 'support' ? '#FFFFFF' : '#FF6B6B',
+                border: activeSection === 'support' ? 'none' : '1px solid rgba(231, 76, 60, 0.35)',
                 fontSize: '11px',
                 fontWeight: 700,
                 cursor: 'pointer'
               }}
-              title="Emergency SOS"
+              title="Help Center, SOS, Ambulance, Police & Insurance"
             >
               <ShieldAlert size={12} />
-              <span>SOS</span>
+              <span>Help</span>
             </button>
 
             {/* Shift Toggle */}
@@ -462,10 +576,10 @@ export const RiderApp: React.FC = () => {
               }}
               title="My Profile"
             >
-              <img
-                src={user?.avatarUrl || "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80"}
-                alt="Rider"
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+              <UserAvatar
+                src={user?.avatarUrl}
+                name={riderName}
+                size={34}
               />
             </button>
           </div>
@@ -473,7 +587,16 @@ export const RiderApp: React.FC = () => {
       </header>
 
       {/* Main Body with Active Section Container */}
-      <main style={{ flex: 1, overflowY: 'auto', padding: '16px' }} className="no-scrollbar">
+      <main
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: 'auto',
+          WebkitOverflowScrolling: 'touch',
+          padding: '16px 16px max(28px, env(safe-area-inset-bottom)) 16px'
+        }}
+        className="no-scrollbar"
+      >
         {/* Feedback Toast Notification */}
         {toast && (
           <div
@@ -591,10 +714,49 @@ export const RiderApp: React.FC = () => {
           />
         )}
 
-        {/* 6. Support & Help Section */}
+        {/* 6. Virtual ID Card Section */}
+        {activeSection === 'id_card' && (
+          <RiderIdCardSection
+            riderId={activeRiderApplicant?.id || supabaseUser?.id}
+            riderName={riderName}
+            riderPhone={activeRiderApplicant?.phone || supabaseUser?.phone || user?.phone || ''}
+            avatarUrl={user?.avatarUrl}
+            riderTier={riderTier}
+            isRiderOnline={isRiderOnline}
+            onboardingStatus={riderOnboardingStatus}
+            vehicleNumber={persistedRiderApp?.vehicle_number || allRiderApplications[0]?.vehicleNumber}
+            vehicleModel={persistedRiderApp?.vehicle_model || allRiderApplications[0]?.vehicleModel}
+            city={persistedRiderApp?.city || allRiderApplications[0]?.city}
+          />
+        )}
+
+        {/* 7. Virtual Agreement Section */}
+        {activeSection === 'agreement' && (
+          <RiderAgreementSection
+            riderId={activeRiderApplicant?.id || supabaseUser?.id}
+            riderName={riderName}
+            riderPhone={activeRiderApplicant?.phone || supabaseUser?.phone || user?.phone || ''}
+          />
+        )}
+
+        {/* 8. Rider Gear Store Section */}
+        {activeSection === 'store' && (
+          <RiderStoreSection
+            riderId={activeRiderApplicant?.id || supabaseUser?.id}
+            riderName={riderName}
+            riderPhone={activeRiderApplicant?.phone || supabaseUser?.phone || user?.phone || ''}
+            defaultAddress={persistedRiderApp?.city || allRiderApplications[0]?.city || ''}
+          />
+        )}
+
+        {/* 9. Support & Help Section */}
         {activeSection === 'support' && (
           <RiderSupportSection
             onOpenSosModal={() => setIsSosModalOpen(true)}
+            riderId={activeRiderApplicant?.id || supabaseUser?.id}
+            riderName={riderName}
+            riderPhone={activeRiderApplicant?.phone || supabaseUser?.phone || user?.phone || ''}
+            activeOrderId={activeRiderOrder?.id}
           />
         )}
 
@@ -615,14 +777,12 @@ export const RiderApp: React.FC = () => {
         )}
       </main>
 
-      {/* Navigation Drawer (Opens upon clicking Hamburger Menu) */}
-      <RiderDrawer
-        isOpen={isDrawerOpen}
-        onClose={() => setIsDrawerOpen(false)}
+      {/* Bottom Navigation Tabs (Replaces Side Panel) */}
+      <RiderBottomNav
         activeSection={activeSection}
         onSelectSection={(sec) => setActiveSection(sec)}
         riderName={riderName}
-        riderPhone={activeRiderApplicant?.phone || persistedRiderApp?.phone || user?.phone || 'Not provided'}
+        riderPhone={activeRiderApplicant?.phone || persistedRiderApp?.phone || user?.phone || ''}
         riderAvatar={user?.avatarUrl}
         riderTier={riderTier}
         earningsToday={riderEarningsToday}
@@ -720,8 +880,21 @@ export const RiderApp: React.FC = () => {
         role="rider"
         onSuccess={() => {
           setIsAuthModalOpen(false);
-          loginDemoRider();
-          setToast({ type: 'success', message: 'Logged in as Delivery Partner' });
+          setIsCompleteProfileOpen(true);
+        }}
+      />
+
+      <RiderCompleteProfileModal
+        isOpen={isCompleteProfileOpen}
+        initialData={{
+          fullName: user?.name && user.name !== 'Valued Customer' ? user.name : '',
+          phone: user?.phone || '',
+          email: user?.email || ''
+        }}
+        onSave={(details) => {
+          saveRiderProfileDetails({ ...details, approveOnboarding: true });
+          setIsCompleteProfileOpen(false);
+          setToast({ type: 'success', message: `Welcome, ${details.fullName}! Rider profile saved.` });
         }}
       />
     </div>

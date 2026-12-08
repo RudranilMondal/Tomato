@@ -31,6 +31,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({ onOpenPayment }) => {
     clearCart,
     cartTotal,
     appliedCoupon,
+    couponErrorMessage,
     applyCoupon,
     removeCoupon,
     setCustomerScreen,
@@ -111,10 +112,14 @@ export const CartScreen: React.FC<CartScreenProps> = ({ onOpenPayment }) => {
   }
 
   // Bill calculations
-  const discountAmount = appliedCoupon
-    ? Math.min(appliedCoupon.maxDiscount, (cartTotal * appliedCoupon.discountPercentage) / 100)
-    : 0;
-  const deliveryFee = appliedCoupon?.code === 'FREESHIP' ? 0 : PRICING_CONFIG.CUSTOMER_DELIVERY_FEE;
+  const discountAmount =
+    appliedCoupon && appliedCoupon.code !== 'FREESHIP' && cartTotal >= appliedCoupon.minOrderValue
+      ? Math.min(appliedCoupon.maxDiscount, (cartTotal * appliedCoupon.discountPercentage) / 100)
+      : 0;
+  const deliveryFee =
+    appliedCoupon?.code === 'FREESHIP' && cartTotal >= appliedCoupon.minOrderValue
+      ? 0
+      : PRICING_CONFIG.CUSTOMER_DELIVERY_FEE;
   const platformFee = PRICING_CONFIG.CUSTOMER_PLATFORM_FEE;
   const taxAmount = Math.round(cartTotal * 0.05);
   const tip = selectedTip || 0;
@@ -124,7 +129,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({ onOpenPayment }) => {
     setCouponError('');
     const success = applyCoupon(code);
     if (!success) {
-      setCouponError('Invalid coupon code. Try G1BITES50');
+      setCouponError(couponErrorMessage || 'Unable to apply coupon. Check minimum order value.');
     }
   };
 
@@ -459,8 +464,10 @@ export const CartScreen: React.FC<CartScreenProps> = ({ onOpenPayment }) => {
                 </button>
               </div>
 
-              {couponError && (
-                <p style={{ fontSize: '11px', color: '#E74C3C', marginBottom: '8px' }}>{couponError}</p>
+              {(couponError || couponErrorMessage) && (
+                <p style={{ fontSize: '11px', color: '#E74C3C', marginBottom: '8px' }}>
+                  {couponError || couponErrorMessage}
+                </p>
               )}
 
               {/* Quick Coupon Pills */}

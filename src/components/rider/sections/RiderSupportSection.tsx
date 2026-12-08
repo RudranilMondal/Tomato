@@ -4,19 +4,126 @@ import {
   ShieldAlert,
   Phone,
   Ambulance,
-  AlertCircle,
-  Clock,
   ShieldCheck,
+  X,
+  Ticket,
+  Plus,
+  Send,
+  ArrowLeft,
   CheckCircle2,
-  X
+  Clock,
+  MessageSquare,
+  Video
 } from 'lucide-react';
+import { TutorialVideoPlayerModal } from '../../common/TutorialVideoPlayerModal';
+import {
+  RiderSupportTicket,
+  RiderTicketCategory,
+  RiderTicketPriority,
+  RiderTicketStatus
+} from '../../../types';
+import { useTomattto } from '../../../context/TomatttoContext';
 
 interface RiderSupportSectionProps {
   onOpenSosModal: () => void;
+  riderId?: string;
+  riderName?: string;
+  riderPhone?: string;
+  activeOrderId?: string;
 }
 
-export const RiderSupportSection: React.FC<RiderSupportSectionProps> = ({ onOpenSosModal }) => {
+const CATEGORY_LABELS: Record<RiderTicketCategory, string> = {
+  payout_dispute: 'Payout & Earnings',
+  order_issue: 'Order / Pickup Issue',
+  customer_issue: 'Customer Issue',
+  kyc_documents: 'KYC & Documents',
+  vehicle_sos: 'Vehicle / Breakdown',
+  app_bug: 'App Technical Bug',
+  other: 'Other Issue'
+};
+
+const STATUS_STYLES: Record<RiderTicketStatus, { label: string; bg: string; color: string }> = {
+  open: { label: 'OPEN', bg: 'rgba(231, 76, 60, 0.15)', color: '#EF4444' },
+  in_progress: { label: 'IN PROGRESS', bg: 'rgba(245, 158, 11, 0.16)', color: '#F59E0B' },
+  resolved: { label: 'RESOLVED', bg: 'rgba(46, 204, 113, 0.16)', color: '#10B981' },
+  closed: { label: 'CLOSED', bg: 'rgba(156, 163, 175, 0.18)', color: '#9CA3AF' }
+};
+
+const PRIORITY_COLORS: Record<RiderTicketPriority, string> = {
+  low: '#6B7280',
+  medium: '#3B82F6',
+  high: '#F59E0B',
+  urgent: '#EF4444'
+};
+
+export const RiderSupportSection: React.FC<RiderSupportSectionProps> = ({
+  onOpenSosModal,
+  riderId,
+  riderName = 'Delivery Partner',
+  riderPhone = '',
+  activeOrderId
+}) => {
+  const { riderTickets, createRiderTicket, replyToRiderTicket, refreshRiderTickets } = useTomattto();
+
   const [activeGuideline, setActiveGuideline] = useState<{ title: string; detail: string } | null>(null);
+  const [isTutorialsOpen, setIsTutorialsOpen] = useState(false);
+  const [showInsuranceCard, setShowInsuranceCard] = useState(false);
+  const [ticketView, setTicketView] = useState<'list' | 'create' | 'detail'>('list');
+  const [statusFilter, setStatusFilter] = useState<'all' | RiderTicketStatus>('all');
+  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+
+  // Create Ticket Form State
+  const [category, setCategory] = useState<RiderTicketCategory>('order_issue');
+  const [priority, setPriority] = useState<RiderTicketPriority>('medium');
+  const [orderIdInput, setOrderIdInput] = useState<string>(activeOrderId || '');
+  const [subject, setSubject] = useState('');
+  const [description, setDescription] = useState('');
+  const [formError, setFormError] = useState('');
+  const [replyInput, setReplyInput] = useState('');
+
+  const myTickets = riderTickets.filter((t) => {
+    if (statusFilter !== 'all' && t.status !== statusFilter) return false;
+    return true;
+  });
+
+  const selectedTicket: RiderSupportTicket | undefined = riderTickets.find(
+    (t) => t.id === selectedTicketId
+  );
+
+  const handleCreateTicket = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!subject.trim()) {
+      setFormError('Please enter a short subject for your issue.');
+      return;
+    }
+    if (description.trim().length < 8) {
+      setFormError('Please describe your issue in at least a few words.');
+      return;
+    }
+    setFormError('');
+    const created = createRiderTicket({
+      riderId,
+      riderName,
+      riderPhone,
+      category,
+      priority,
+      subject,
+      description,
+      orderId: orderIdInput.trim() || undefined
+    });
+    setSubject('');
+    setDescription('');
+    setOrderIdInput(activeOrderId || '');
+    setSelectedTicketId(created.id);
+    setTicketView('detail');
+  };
+
+  const handleSendReply = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTicket || !replyInput.trim()) return;
+    replyToRiderTicket(selectedTicket.id, 'rider', riderName, replyInput.trim());
+    setReplyInput('');
+  };
 
   const helpTopics = [
     {
@@ -35,116 +142,771 @@ export const RiderSupportSection: React.FC<RiderSupportSectionProps> = ({ onOpen
       title: 'Vehicle Breakdown or Puncture',
       desc: 'Order reassignment and roadside emergency assistance guidelines.',
       action: 'Breakdown Guidance',
-      detail: 'If your vehicle breaks down during an active ride, open the floating Emergency SOS dialog immediately to request order reassignment to the nearest available fleet partner.'
+      detail: 'If your vehicle breaks down during an active ride, raise an Urgent ticket or open Emergency SOS to request order reassignment to the nearest available fleet partner.'
     },
     {
       title: 'Accidental Injury & Medical Coverage',
       desc: 'Active trip emergency medical hospitalization coverage details.',
       action: 'Medical Coverage Info',
-      detail: 'Every active delivery trip is covered under the Tomattto Fleet Partner accidental insurance scheme. In any serious medical emergency, dial 112 immediately.'
+      detail: 'Every active delivery trip is covered under the G1 Bites Fleet Partner accidental insurance scheme. In any serious medical emergency, dial 112 immediately.'
     }
   ];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '20px' }}>
-      {/* 1. High-Priority Emergency SOS Card */}
+      {/* 0. AI Video Tutorials Card */}
       <div
+        onClick={() => setIsTutorialsOpen(true)}
         style={{
-          background: 'linear-gradient(135deg, rgba(231, 76, 60, 0.18) 0%, rgba(30, 30, 36, 0.95) 100%)',
-          borderRadius: 'var(--radius-lg, 12px)',
-          border: '1.5px solid rgba(231, 76, 60, 0.4)',
-          padding: '20px',
-          boxShadow: 'var(--shadow-md)',
+          backgroundColor: 'var(--color-surface)',
+          borderRadius: 'var(--radius-lg, 14px)',
+          border: '1px solid var(--color-border)',
+          padding: '14px 16px',
+          boxShadow: 'var(--shadow-sm)',
           display: 'flex',
-          flexDirection: 'column',
-          gap: '14px'
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '12px',
+          cursor: 'pointer'
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <div
             style={{
-              width: '44px',
-              height: '44px',
-              borderRadius: '50%',
-              backgroundColor: '#E74C3C',
-              color: '#FFFFFF',
+              width: '40px',
+              height: '40px',
+              borderRadius: '10px',
+              backgroundColor: 'var(--color-primary-light)',
+              color: 'var(--color-primary)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              boxShadow: '0 4px 14px rgba(231, 76, 60, 0.5)',
               flexShrink: 0
             }}
           >
-            <ShieldAlert size={24} />
+            <Video size={20} />
           </div>
           <div>
-            <span
-              style={{
-                fontSize: '11px',
-                fontWeight: 800,
-                color: '#FF6B6B',
-                textTransform: 'uppercase',
-                letterSpacing: '0.6px'
-              }}
-            >
-              SAFETY & EMERGENCY PROTOCOL
-            </span>
-            <h3 style={{ fontSize: '18px', fontWeight: 900, color: '#FFFFFF', margin: '2px 0 0' }}>
-              Rider Safety & Emergency SOS
-            </h3>
-            <p style={{ fontSize: '12px', color: '#D1D5DB', margin: '2px 0 0' }}>
-              Instant safety dispatch and national emergency response for on-duty delivery partners.
+            <h4 style={{ fontSize: '14px', fontWeight: 800, margin: 0 }}>
+              AI Tutorial Videos (How to Use)
+            </h4>
+            <p style={{ fontSize: '11.5px', color: 'var(--color-text-muted)', margin: '2px 0 0' }}>
+              Watch step-by-step voice-guided tutorials in your language
             </p>
           </div>
         </div>
+        <span
+          style={{
+            padding: '6px 12px',
+            borderRadius: '999px',
+            backgroundColor: 'var(--color-primary)',
+            color: '#FFFFFF',
+            fontSize: '11px',
+            fontWeight: 800,
+            flexShrink: 0
+          }}
+        >
+          Watch
+        </span>
+      </div>
 
-        {/* Action Buttons */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px' }}>
+      {/* 1. Rider Support Ticket System */}
+      <div
+        style={{
+          backgroundColor: 'var(--color-surface)',
+          borderRadius: 'var(--radius-lg, 14px)',
+          border: '1.5px solid var(--color-primary)',
+          padding: '16px',
+          boxShadow: 'var(--shadow-sm)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '12px'
+        }}
+      >
+        {/* Ticket Center Header */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div
+              style={{
+                width: '38px',
+                height: '38px',
+                borderRadius: '10px',
+                backgroundColor: 'var(--color-primary-light)',
+                color: 'var(--color-primary)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0
+              }}
+            >
+              <Ticket size={20} />
+            </div>
+            <div>
+              <h3 style={{ fontSize: '15px', fontWeight: 800, margin: 0 }}>
+                Rider Support Tickets
+              </h3>
+              <p style={{ fontSize: '11.5px', color: 'var(--color-text-muted)', margin: '2px 0 0' }}>
+                Raise any issue directly to Admin Fleet Support
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            {ticketView !== 'create' && (
+              <button
+                type="button"
+                onClick={() => {
+                  refreshRiderTickets();
+                  setTicketView('create');
+                }}
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: 'var(--radius-md, 8px)',
+                  backgroundColor: 'var(--color-primary)',
+                  color: '#FFFFFF',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  cursor: 'pointer',
+                  boxShadow: 'var(--shadow-glow)'
+                }}
+              >
+                <Plus size={14} />
+                <span>Raise Ticket</span>
+              </button>
+            )}
+            {ticketView !== 'list' && (
+              <button
+                type="button"
+                onClick={() => setTicketView('list')}
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: 'var(--radius-md, 8px)',
+                  backgroundColor: 'var(--color-surface-muted)',
+                  color: 'var(--color-text-main)',
+                  border: '1px solid var(--color-border)',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  cursor: 'pointer'
+                }}
+              >
+                <ArrowLeft size={14} />
+                <span>My Tickets ({riderTickets.length})</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* View A: Create Ticket Form */}
+        {ticketView === 'create' && (
+          <form onSubmit={handleCreateTicket} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--color-text-muted)', marginBottom: '5px' }}>
+                Issue Category
+              </label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value as RiderTicketCategory)}
+                style={{
+                  width: '100%',
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-md, 8px)',
+                  border: '1px solid var(--color-border)',
+                  backgroundColor: 'var(--color-bg)',
+                  color: 'var(--color-text-main)',
+                  fontSize: '13px',
+                  fontWeight: 600
+                }}
+              >
+                {Object.entries(CATEGORY_LABELS).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--color-text-muted)', marginBottom: '5px' }}>
+                  Priority
+                </label>
+                <select
+                  value={priority}
+                  onChange={(e) => setPriority(e.target.value as RiderTicketPriority)}
+                  style={{
+                    width: '100%',
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-md, 8px)',
+                    border: '1px solid var(--color-border)',
+                    backgroundColor: 'var(--color-bg)',
+                    color: 'var(--color-text-main)',
+                    fontSize: '13px',
+                    fontWeight: 600
+                  }}
+                >
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                  <option value="urgent">Urgent</option>
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--color-text-muted)', marginBottom: '5px' }}>
+                  Order ID (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. ORD-1024"
+                  value={orderIdInput}
+                  onChange={(e) => setOrderIdInput(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-md, 8px)',
+                    border: '1px solid var(--color-border)',
+                    backgroundColor: 'var(--color-bg)',
+                    color: 'var(--color-text-main)',
+                    fontSize: '13px'
+                  }}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--color-text-muted)', marginBottom: '5px' }}>
+                Subject *
+              </label>
+              <input
+                type="text"
+                placeholder="Brief summary of the issue"
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-md, 8px)',
+                  border: '1px solid var(--color-border)',
+                  backgroundColor: 'var(--color-bg)',
+                  color: 'var(--color-text-main)',
+                  fontSize: '13px'
+                }}
+              />
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--color-text-muted)', marginBottom: '5px' }}>
+                Description *
+              </label>
+              <textarea
+                rows={3}
+                placeholder="Explain what happened, amount/order details, or screenshots/steps..."
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-md, 8px)',
+                  border: '1px solid var(--color-border)',
+                  backgroundColor: 'var(--color-bg)',
+                  color: 'var(--color-text-main)',
+                  fontSize: '13px',
+                  resize: 'vertical'
+                }}
+              />
+            </div>
+
+            {formError && (
+              <div style={{ fontSize: '12px', color: '#EF4444', fontWeight: 600 }}>
+                {formError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              style={{
+                width: '100%',
+                padding: '12px',
+                borderRadius: 'var(--radius-md, 8px)',
+                backgroundColor: 'var(--color-primary)',
+                color: '#FFFFFF',
+                fontSize: '13px',
+                fontWeight: 800,
+                cursor: 'pointer',
+                boxShadow: 'var(--shadow-glow)'
+              }}
+            >
+              Submit Support Ticket
+            </button>
+          </form>
+        )}
+
+        {/* View B: Ticket List */}
+        {ticketView === 'list' && (
+          <>
+            <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '2px' }} className="no-scrollbar">
+              {(['all', 'open', 'in_progress', 'resolved', 'closed'] as const).map((st) => {
+                const active = statusFilter === st;
+                const label =
+                  st === 'all'
+                    ? `All (${riderTickets.length})`
+                    : `${STATUS_STYLES[st].label} (${riderTickets.filter((t) => t.status === st).length})`;
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setStatusFilter(st)}
+                    style={{
+                      whiteSpace: 'nowrap',
+                      padding: '5px 10px',
+                      borderRadius: 'var(--radius-full, 999px)',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      border: active ? 'none' : '1px solid var(--color-border)',
+                      backgroundColor: active ? 'var(--color-primary)' : 'var(--color-surface-muted)',
+                      color: active ? '#FFFFFF' : 'var(--color-text-muted)',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {myTickets.length === 0 ? (
+              <div
+                style={{
+                  padding: '24px 16px',
+                  textAlign: 'center',
+                  backgroundColor: 'var(--color-surface-muted)',
+                  borderRadius: 'var(--radius-md, 8px)',
+                  border: '1px dashed var(--color-border)'
+                }}
+              >
+                <Ticket size={28} color="var(--color-text-muted)" style={{ margin: '0 auto 8px', opacity: 0.6 }} />
+                <div style={{ fontSize: '13px', fontWeight: 700 }}>No support tickets yet</div>
+                <p style={{ fontSize: '11.5px', color: 'var(--color-text-muted)', margin: '4px 0 12px' }}>
+                  Facing a payout, order, KYC, or app issue? Raise a ticket for our Admin team.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setTicketView('create')}
+                  style={{
+                    padding: '8px 14px',
+                    borderRadius: 'var(--radius-md, 8px)',
+                    backgroundColor: 'var(--color-primary)',
+                    color: '#FFFFFF',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  + Raise First Ticket
+                </button>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {myTickets.map((t) => {
+                  const st = STATUS_STYLES[t.status];
+                  return (
+                    <div
+                      key={t.id}
+                      onClick={() => {
+                        setSelectedTicketId(t.id);
+                        setTicketView('detail');
+                      }}
+                      style={{
+                        padding: '12px',
+                        borderRadius: 'var(--radius-md, 8px)',
+                        backgroundColor: 'var(--color-surface-muted)',
+                        border: '1px solid var(--color-border)',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '6px'
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--color-primary)' }}>
+                            {t.id}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '10px',
+                              fontWeight: 800,
+                              padding: '2px 7px',
+                              borderRadius: '4px',
+                              backgroundColor: st.bg,
+                              color: st.color
+                            }}
+                          >
+                            {st.label}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '10px',
+                              fontWeight: 700,
+                              color: PRIORITY_COLORS[t.priority],
+                              textTransform: 'uppercase'
+                            }}
+                          >
+                            • {t.priority}
+                          </span>
+                        </div>
+                        <span style={{ fontSize: '10px', color: 'var(--color-text-muted)' }}>
+                          {new Date(t.updatedAt).toLocaleDateString()}
+                        </span>
+                      </div>
+
+                      <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--color-text-main)' }}>
+                        {t.subject}
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', color: 'var(--color-text-muted)' }}>
+                        <span>{CATEGORY_LABELS[t.category]}{t.orderId ? ` • #${t.orderId}` : ''}</span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                          <MessageSquare size={12} />
+                          {t.messages.length}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+
+        {/* View C: Ticket Detail & Live Thread */}
+        {ticketView === 'detail' && selectedTicket && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div
+              style={{
+                padding: '12px',
+                borderRadius: 'var(--radius-md, 8px)',
+                backgroundColor: 'var(--color-surface-muted)',
+                border: '1px solid var(--color-border)'
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--color-primary)' }}>
+                  {selectedTicket.id}
+                </span>
+                <span
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 800,
+                    padding: '3px 8px',
+                    borderRadius: '4px',
+                    backgroundColor: STATUS_STYLES[selectedTicket.status].bg,
+                    color: STATUS_STYLES[selectedTicket.status].color
+                  }}
+                >
+                  {STATUS_STYLES[selectedTicket.status].label}
+                </span>
+              </div>
+              <h4 style={{ fontSize: '14px', fontWeight: 800, margin: '6px 0 4px' }}>
+                {selectedTicket.subject}
+              </h4>
+              <div style={{ fontSize: '11px', color: 'var(--color-text-muted)' }}>
+                {CATEGORY_LABELS[selectedTicket.category]} • Priority: <b style={{ textTransform: 'uppercase' }}>{selectedTicket.priority}</b>
+                {selectedTicket.orderId ? ` • Order: ${selectedTicket.orderId}` : ''}
+              </div>
+              {selectedTicket.adminNotes && (
+                <div
+                  style={{
+                    marginTop: '8px',
+                    padding: '8px 10px',
+                    borderRadius: '6px',
+                    backgroundColor: 'rgba(46, 204, 113, 0.1)',
+                    border: '1px solid rgba(46, 204, 113, 0.25)',
+                    fontSize: '11.5px',
+                    color: 'var(--color-text-main)'
+                  }}
+                >
+                  <b>Admin Resolution Note:</b> {selectedTicket.adminNotes}
+                </div>
+              )}
+            </div>
+
+            {/* Thread Messages */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '260px', overflowY: 'auto', padding: '4px 0' }}>
+              {selectedTicket.messages.map((m) => {
+                const isRider = m.sender === 'rider';
+                return (
+                  <div
+                    key={m.id}
+                    style={{
+                      alignSelf: isRider ? 'flex-end' : 'flex-start',
+                      maxWidth: '85%',
+                      padding: '9px 12px',
+                      borderRadius: isRider ? '12px 12px 2px 12px' : '12px 12px 12px 2px',
+                      backgroundColor: isRider ? 'var(--color-primary)' : 'var(--color-surface-muted)',
+                      color: isRider ? '#FFFFFF' : 'var(--color-text-main)',
+                      border: isRider ? 'none' : '1px solid var(--color-border)',
+                      fontSize: '12.5px',
+                      lineHeight: 1.4
+                    }}
+                  >
+                    <div style={{ fontSize: '10px', fontWeight: 700, opacity: 0.8, marginBottom: '2px' }}>
+                      {isRider ? 'You' : `${m.senderName} (Admin)`} • {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </div>
+                    <div style={{ whiteSpace: 'pre-line' }}>{m.text}</div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {selectedTicket.status === 'closed' ? (
+              <div style={{ fontSize: '12px', color: 'var(--color-text-muted)', textAlign: 'center', padding: '8px' }}>
+                This ticket is closed. Raise a new ticket if you need further help.
+              </div>
+            ) : (
+              <form onSubmit={handleSendReply} style={{ display: 'flex', gap: '8px' }}>
+                <input
+                  type="text"
+                  placeholder="Add a reply for Admin support..."
+                  value={replyInput}
+                  onChange={(e) => setReplyInput(e.target.value)}
+                  style={{
+                    flex: 1,
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-full, 999px)',
+                    border: '1px solid var(--color-border)',
+                    backgroundColor: 'var(--color-bg)',
+                    color: 'var(--color-text-main)',
+                    fontSize: '12.5px'
+                  }}
+                />
+                <button
+                  type="submit"
+                  disabled={!replyInput.trim()}
+                  style={{
+                    width: '38px',
+                    height: '38px',
+                    borderRadius: '50%',
+                    backgroundColor: replyInput.trim() ? 'var(--color-primary)' : 'var(--color-surface-muted)',
+                    color: replyInput.trim() ? '#FFFFFF' : 'var(--color-text-muted)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: replyInput.trim() ? 'pointer' : 'default'
+                  }}
+                >
+                  <Send size={15} />
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 2. Dedicated Safety & Help Hub: SOS, Ambulance, Police, Insurance, Help Center */}
+      <div
+        style={{
+          background: 'linear-gradient(135deg, rgba(57, 0, 105, 0.94) 0%, rgba(30, 30, 36, 0.98) 100%)',
+          borderRadius: 'var(--radius-lg, 14px)',
+          border: '1.5px solid rgba(255, 255, 255, 0.14)',
+          padding: '18px',
+          boxShadow: 'var(--shadow-md)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '14px',
+          color: '#FFFFFF'
+        }}
+      >
+        <div>
+          <span
+            style={{
+              fontSize: '10.5px',
+              fontWeight: 800,
+              color: '#FDE68A',
+              textTransform: 'uppercase',
+              letterSpacing: '0.6px'
+            }}
+          >
+            24x7 RIDER SAFETY &amp; HELP HUB
+          </span>
+          <h3 style={{ fontSize: '17px', fontWeight: 900, color: '#FFFFFF', margin: '2px 0 0' }}>
+            Emergency, Insurance &amp; Help Center
+          </h3>
+          <p style={{ fontSize: '12px', color: 'rgba(255,255,255,0.8)', margin: '2px 0 0' }}>
+            Instant access to Fleet SOS, Ambulance, Police, Rider Insurance &amp; Helpdesk
+          </p>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '10px' }}>
+          {/* 1. SOS */}
           <button
+            type="button"
             onClick={onOpenSosModal}
             style={{
-              padding: '13px 16px',
-              borderRadius: 'var(--radius-md, 8px)',
+              padding: '12px 10px',
+              borderRadius: '12px',
               backgroundColor: '#E74C3C',
               color: '#FFFFFF',
-              fontSize: '13px',
-              fontWeight: 800,
               display: 'flex',
+              flexDirection: 'column',
               alignItems: 'center',
-              justifyContent: 'center',
-              gap: '8px',
-              border: 'none',
+              gap: '6px',
+              fontWeight: 800,
+              fontSize: '12px',
               cursor: 'pointer',
               boxShadow: '0 4px 14px rgba(231, 76, 60, 0.4)'
             }}
-            title="Trigger Fleet Emergency SOS"
           >
-            <ShieldAlert size={16} />
-            <span>Launch Emergency SOS</span>
+            <ShieldAlert size={20} />
+            <span>Fleet SOS</span>
           </button>
 
+          {/* 2. Ambulance */}
           <a
-            href="tel:112"
+            href="tel:108"
             style={{
-              padding: '13px 16px',
-              borderRadius: 'var(--radius-md, 8px)',
-              backgroundColor: 'rgba(255, 255, 255, 0.08)',
+              padding: '12px 10px',
+              borderRadius: '12px',
+              backgroundColor: 'rgba(255, 255, 255, 0.1)',
+              border: '1px solid rgba(255, 255, 255, 0.18)',
               color: '#FFFFFF',
-              fontSize: '13px',
-              fontWeight: 700,
               display: 'flex',
+              flexDirection: 'column',
               alignItems: 'center',
-              justifyContent: 'center',
-              gap: '8px',
-              border: '1px solid rgba(255, 255, 255, 0.2)',
+              gap: '6px',
+              fontWeight: 700,
+              fontSize: '12px',
               textDecoration: 'none'
             }}
-            title="Dial National Emergency Service (112)"
           >
-            <Ambulance size={16} />
-            <span>National Emergency (112)</span>
+            <Ambulance size={20} color="#6EE7B7" />
+            <span>Ambulance (108)</span>
           </a>
+
+          {/* 3. Police */}
+          <a
+            href="tel:100"
+            style={{
+              padding: '12px 10px',
+              borderRadius: '12px',
+              backgroundColor: 'rgba(255, 255, 255, 0.1)',
+              border: '1px solid rgba(255, 255, 255, 0.18)',
+              color: '#FFFFFF',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '6px',
+              fontWeight: 700,
+              fontSize: '12px',
+              textDecoration: 'none'
+            }}
+          >
+            <Phone size={20} color="#93C5FD" />
+            <span>Police (100)</span>
+          </a>
+
+          {/* 4. Insurance */}
+          <button
+            type="button"
+            onClick={() => setShowInsuranceCard((prev) => !prev)}
+            style={{
+              padding: '12px 10px',
+              borderRadius: '12px',
+              backgroundColor: showInsuranceCard ? 'rgba(16, 185, 129, 0.25)' : 'rgba(255, 255, 255, 0.1)',
+              border: showInsuranceCard ? '1px solid #10B981' : '1px solid rgba(255, 255, 255, 0.18)',
+              color: '#FFFFFF',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '6px',
+              fontWeight: 700,
+              fontSize: '12px',
+              cursor: 'pointer'
+            }}
+          >
+            <ShieldCheck size={20} color="#34D399" />
+            <span>Insurance</span>
+          </button>
+
+          {/* 5. Help Center */}
+          <button
+            type="button"
+            onClick={() => setTicketView('create')}
+            style={{
+              padding: '12px 10px',
+              borderRadius: '12px',
+              backgroundColor: 'rgba(255, 255, 255, 0.1)',
+              border: '1px solid rgba(255, 255, 255, 0.18)',
+              color: '#FFFFFF',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '6px',
+              fontWeight: 700,
+              fontSize: '12px',
+              cursor: 'pointer'
+            }}
+          >
+            <LifeBuoy size={20} color="#FDE68A" />
+            <span>Help Center</span>
+          </button>
         </div>
+
+        {/* Expandable Rider Insurance Coverage & Claim Card */}
+        {showInsuranceCard && (
+          <div
+            style={{
+              padding: '14px',
+              borderRadius: '12px',
+              backgroundColor: 'rgba(16, 185, 129, 0.12)',
+              border: '1px solid rgba(16, 185, 129, 0.35)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '13px', fontWeight: 800, color: '#6EE7B7' }}>
+                G1 Bites Fleet Partner Insurance (Active)
+              </span>
+              <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#D1D5DB' }}>
+                Policy #G1-INS-2026
+              </span>
+            </div>
+            <div style={{ fontSize: '12px', color: '#E5E7EB', lineHeight: 1.45 }}>
+              • Accidental &amp; Disability Coverage: <b>₹5,00,000</b><br />
+              • Emergency Hospitalization Cover: <b>₹1,00,000</b><br />
+              • Active automatically whenever your status is <b>ON DUTY</b>.
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setCategory('vehicle_sos');
+                setPriority('urgent');
+                setSubject('Insurance / Medical Claim Assistance');
+                setTicketView('create');
+              }}
+              style={{
+                alignSelf: 'flex-start',
+                padding: '7px 12px',
+                borderRadius: '8px',
+                backgroundColor: '#10B981',
+                color: '#FFFFFF',
+                fontSize: '11.5px',
+                fontWeight: 800,
+                cursor: 'pointer'
+              }}
+            >
+              File Insurance Claim Ticket
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Notice on Verified Contact Channels */}
@@ -163,11 +925,10 @@ export const RiderSupportSection: React.FC<RiderSupportSectionProps> = ({ onOpen
       >
         <Phone size={16} style={{ flexShrink: 0, marginTop: '2px', color: 'var(--color-primary)' }} />
         <div>
-          <span style={{ fontWeight: 700, color: 'var(--color-text-main)' }}>Dedicated Support Channels:</span> Review fleet operating procedures below or launch Emergency SOS for real-time safety dispatch. Phone helpline connects directly to National Emergency Service (112).
+          <span style={{ fontWeight: 700, color: 'var(--color-text-main)' }}>Dedicated Support Channels:</span> Use the Support Ticket System above for payout, order, KYC, or app issues, or launch Emergency SOS for urgent roadside dispatch.
         </div>
       </div>
 
-      {/* Active Guideline Popover / Info Card */}
       {activeGuideline && (
         <div
           style={{
@@ -195,7 +956,7 @@ export const RiderSupportSection: React.FC<RiderSupportSectionProps> = ({ onOpen
         </div>
       )}
 
-      {/* 2. Dispatch Helpdesk & Operational Guidelines */}
+      {/* 3. Dispatch Helpdesk & Operational Guidelines */}
       <div
         style={{
           backgroundColor: 'var(--color-surface)',
@@ -263,7 +1024,7 @@ export const RiderSupportSection: React.FC<RiderSupportSectionProps> = ({ onOpen
         </div>
       </div>
 
-      {/* 3. Rider Safety Guidelines & Protection Tips */}
+      {/* 4. Daily Rider Safety Checkpoints */}
       <div
         style={{
           backgroundColor: 'var(--color-surface)',
@@ -294,7 +1055,7 @@ export const RiderSupportSection: React.FC<RiderSupportSectionProps> = ({ onOpen
         </div>
       </div>
 
-      {/* 4. Open Dedicated SOS Dialog Modal */}
+      {/* 5. Open Dedicated SOS Dialog Modal */}
       <button
         onClick={onOpenSosModal}
         style={{
@@ -316,6 +1077,12 @@ export const RiderSupportSection: React.FC<RiderSupportSectionProps> = ({ onOpen
         <ShieldAlert size={16} color="#E74C3C" />
         <span>Open Floating Emergency SOS Dialog</span>
       </button>
+
+      <TutorialVideoPlayerModal
+        isOpen={isTutorialsOpen}
+        onClose={() => setIsTutorialsOpen(false)}
+        role="rider"
+      />
     </div>
   );
 };

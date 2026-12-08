@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useTomattto } from '../../context/TomatttoContext';
 import { supabase } from '../../lib/supabase';
-import { signInWithGoogleFirebase } from '../../lib/firebase';
+import { signInWithGoogleFirebase, auth } from '../../lib/firebase';
+import { checkRoleEmailConflict, registerRoleEmail } from '../../lib/roleIsolation';
 import {
   isDemoAuthEnabled,
   requestDemoOtp,
@@ -360,6 +361,16 @@ export const UnifiedAuthModal: React.FC<UnifiedAuthModalProps> = ({
       const credential = await signInWithGoogleFirebase();
       const fbUser = credential.user;
 
+      if (role === 'rider' || role === 'customer') {
+        const conflict = await checkRoleEmailConflict(role, fbUser.email, allRiderApplications, supabase);
+        if (conflict) {
+          await auth?.signOut().catch(() => {});
+          setErrorMsg(conflict);
+          return;
+        }
+        registerRoleEmail(role, fbUser.email);
+      }
+
       if (role === 'restaurant_owner') {
         loginPartner({
           user: {
@@ -372,7 +383,12 @@ export const UnifiedAuthModal: React.FC<UnifiedAuthModalProps> = ({
           restaurants: [restaurants[0]]
         });
       } else if (role === 'rider') {
-        loginDemoRider();
+        loginUser({
+          name: fbUser.displayName || '',
+          phone: fbUser.phoneNumber || '',
+          email: fbUser.email || '',
+          avatarUrl: fbUser.photoURL || ''
+        });
       } else {
         loginUser({
           name: fbUser.displayName || 'Google User',
@@ -382,6 +398,7 @@ export const UnifiedAuthModal: React.FC<UnifiedAuthModalProps> = ({
         });
       }
       onClose();
+      onSuccess?.({ user: fbUser, role });
     } catch (err: any) {
       if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
         // user closed popup

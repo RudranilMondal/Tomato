@@ -241,7 +241,7 @@ export const RiderDocumentsSection: React.FC<RiderDocumentsSectionProps> = ({
             </h4>
             <p style={{ fontSize: '11px', color: 'var(--color-text-muted)', margin: '1px 0 0' }}>
               {isApproved
-                ? 'Background verification & legal onboarding cleared by Tomattto Fleet Ops'
+                ? 'Background verification & legal onboarding cleared by G1 Bites Fleet Ops'
                 : isUnderReview
                 ? 'Fleet Ops is currently reviewing your uploaded certificates'
                 : isActionReq

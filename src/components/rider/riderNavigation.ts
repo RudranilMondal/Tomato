@@ -4,6 +4,9 @@ export type RiderSection =
   | 'active_ride'
   | 'earnings'
   | 'documents'
+  | 'id_card'
+  | 'agreement'
+  | 'store'
   | 'support'
   | 'profile';
 
@@ -44,6 +47,24 @@ export const RIDER_NAV_ITEMS: RiderNavItem[] = [
     label: 'Documents',
     shortLabel: 'Docs',
     description: 'Driving license, RC & KYC compliance'
+  },
+  {
+    id: 'id_card',
+    label: 'Virtual ID Card',
+    shortLabel: 'ID Card',
+    description: 'Official digital fleet partner badge & QR'
+  },
+  {
+    id: 'agreement',
+    label: 'Virtual Agreement',
+    shortLabel: 'Agreement',
+    description: 'Digital partner contract & e-signature'
+  },
+  {
+    id: 'store',
+    label: 'Rider Store',
+    shortLabel: 'Store',
+    description: 'Bags, t-shirts, windcheater & raincoat'
   },
   {
     id: 'support',

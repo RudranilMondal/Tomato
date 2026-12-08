@@ -19,6 +19,7 @@ import {
   RiderOnboardingStatus,
   RiderOnboardingApplication,
   RiderKycDocuments,
+  RiderVehicleType,
   RiderBankDetails,
   RiderDeliveryStep,
   CompletedTrip,
@@ -27,12 +28,26 @@ import {
   TierConfiguration,
   RiderSelfieVerification,
   RestaurantPartnerSession,
-  VegFilterType
+  VegFilterType,
+  RiderTicketCategory,
+  RiderTicketPriority,
+  RiderTicketStatus,
+  RiderTicketMessage,
+  RiderSupportTicket,
+  RiderGearProduct,
+  RiderGearOrder,
+  RiderGearOrderItem,
+  RiderGearOrderStatus,
+  OperationalZone,
+  ZoneOperationMode
 } from '../types';
 import { PRICING_CONFIG } from '../config/pricing';
 import { COUPONS, GUEST_USER, INITIAL_PARTNER_ORDERS, INITIAL_RIDER_TRIPS } from '../data/mockData';
 import { supabase, getRestaurants } from '../lib/supabase';
 import { Session, User } from '@supabase/supabase-js';
+import { generateAiSupportResponse } from '../lib/aiSupportEngine';
+import { AppLanguage, translatePhrase } from '../lib/i18n';
+import { applyDomTranslations, startDomTranslationObserver } from '../lib/autoTranslator';
 import { DemoRiderUser, DEMO_OTP_CODE } from '../lib/demoAuth';
 import { DEFAULT_TIER_CONFIGURATIONS, calculateRiderTier, calculateTierPayout } from '../lib/tierSystem';
 import { auth as firebaseAuth } from '../lib/firebase';
@@ -59,6 +74,9 @@ interface TomatttoContextType {
   setAppMode: (mode: AppMode) => void;
   isDarkMode: boolean;
   toggleDarkMode: () => void;
+  language: AppLanguage;
+  setLanguage: (lang: AppLanguage) => void;
+  t: (text: string) => string;
   isPhoneFrame: boolean;
   setIsPhoneFrame: (val: boolean) => void;
 
@@ -85,6 +103,7 @@ interface TomatttoContextType {
   cartTotal: number;
   itemCount: number;
   appliedCoupon: Coupon | null;
+  couponErrorMessage: string | null;
   applyCoupon: (code: string) => boolean;
   removeCoupon: () => void;
   currentOrder: Order | null;
@@ -247,7 +266,79 @@ interface TomatttoContextType {
   verifyRiderDocument: (appId: string, docKey: keyof RiderKycDocuments, status: 'verified' | 'rejected', reason?: string) => Promise<{ success: boolean; error?: string }>;
   loginDemoRider: () => void;
   resetRiderOnboarding: () => void;
+  saveRiderProfileDetails: (updates: {
+    fullName?: string;
+    phone?: string;
+    email?: string;
+    bloodGroup?: 'A+' | 'A-' | 'B+' | 'B-' | 'O+' | 'O-' | 'AB+' | 'AB-' | '';
+    city?: string;
+    state?: string;
+    residentialAddress?: string;
+    emergencyContactName?: string;
+    emergencyContactPhone?: string;
+    vehicleType?: RiderVehicleType;
+    vehicleModel?: string;
+    vehicleNumber?: string;
+    approveOnboarding?: boolean;
+  }) => void;
   verifyRiderQualification: (appId: string, status: 'verified' | 'rejected', reason?: string) => Promise<{ success: boolean; error?: string }>;
+
+  // Rider Support Ticket System
+  riderTickets: RiderSupportTicket[];
+  createRiderTicket: (input: {
+    riderId?: string;
+    riderName: string;
+    riderPhone: string;
+    category: RiderTicketCategory;
+    priority: RiderTicketPriority;
+    subject: string;
+    description: string;
+    orderId?: string;
+  }) => RiderSupportTicket;
+  replyToRiderTicket: (
+    ticketId: string,
+    sender: 'rider' | 'admin',
+    senderName: string,
+    text: string
+  ) => void;
+  updateRiderTicketStatus: (
+    ticketId: string,
+    status: RiderTicketStatus,
+    adminNotes?: string
+  ) => void;
+  refreshRiderTickets: () => Promise<void>;
+
+  // Rider Gear Store (Bags, T-Shirts, Windcheaters, Raincoats)
+  riderGearCatalog: RiderGearProduct[];
+  riderGearOrders: RiderGearOrder[];
+  placeRiderGearOrder: (input: {
+    riderId?: string;
+    riderName: string;
+    riderPhone: string;
+    deliveryAddress: string;
+    items: RiderGearOrderItem[];
+    paymentMethod: 'cod' | 'deduct_from_payout';
+  }) => RiderGearOrder;
+  updateRiderGearOrderStatus: (
+    orderId: string,
+    status: RiderGearOrderStatus,
+    trackingNote?: string
+  ) => void;
+  updateRiderGearProduct: (productId: string, updates: Partial<RiderGearProduct>) => void;
+  addRiderGearProduct: (product: Omit<RiderGearProduct, 'id'>) => void;
+
+  // Zonal Operations & Geofencing Config (Super Admin)
+  operationalZones: OperationalZone[];
+  exclusiveZoneMode: boolean;
+  setExclusiveZoneMode: (enabled: boolean) => void;
+  addOperationalZone: (zone: Omit<OperationalZone, 'id' | 'updatedAt'>) => OperationalZone;
+  updateOperationalZone: (zoneId: string, updates: Partial<OperationalZone>) => void;
+  deleteOperationalZone: (zoneId: string) => void;
+  checkZoneServiceability: (coords?: { lat: number; lng: number } | null, locationText?: string) => { allowed: boolean; reason?: string; matchedZone?: OperationalZone };
+
+  // Super Admin Coupon & Order Controls
+  deleteCoupon: (couponId: string) => void;
+  updateOrderStatusAdmin: (orderId: string, status: OrderStatus) => void;
 
   // Restaurant Partner Applications & KYC Review
   allRestaurantApplications: RestaurantPartnerApplication[];
@@ -307,8 +398,34 @@ export const TomatttoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [selectedRestaurant, setSelectedRestaurant] = useState<Restaurant | null>(null);
   const [customizingItem, setCustomizingItem] = useState<MenuItem | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [coupons, setCoupons] = useState<Coupon[]>(COUPONS);
+  const [coupons, setCoupons] = useState<Coupon[]>(() => {
+    try {
+      const saved = localStorage.getItem('g1bites_coupons');
+      if (saved !== null) return JSON.parse(saved);
+    } catch {}
+    return COUPONS;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('g1bites_coupons', JSON.stringify(coupons));
+    } catch {}
+  }, [coupons]);
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
+  const [couponErrorMessage, setCouponErrorMessage] = useState<string | null>(null);
+  const [usedCoupons, setUsedCoupons] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('tomattto_used_coupons');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('tomattto_used_coupons', JSON.stringify(usedCoupons));
+    } catch {}
+  }, [usedCoupons]);
   const [isPlacingOrder, setIsPlacingOrder] = useState<boolean>(false);
   const [orderError, setOrderError] = useState<string | null>(null);
 
@@ -500,7 +617,11 @@ export const TomatttoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setSupabaseSession(null);
     setSupabaseUser(null);
     setDemoRiderUser(null);
+    setPersistedRiderApp(null);
     setRiderOnboardingStatus('not_started');
+    try {
+      localStorage.removeItem('tomattto_rider_profile');
+    } catch {}
   };
 
   const initializeRiderProfile = async (
@@ -659,7 +780,11 @@ export const TomatttoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setSupabaseSession(null);
     setSupabaseUser(null);
     setDemoRiderUser(null);
+    setPersistedRiderApp(null);
     setRiderOnboardingStatus('not_started');
+    try {
+      localStorage.removeItem('tomattto_rider_profile');
+    } catch {}
   };
 
   const updateUserProfile = (updates: Partial<UserProfile>) => {
@@ -679,6 +804,137 @@ export const TomatttoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } catch {
       // ignore
     }
+  };
+
+  const deleteCoupon = (couponCode: string) => {
+    setCoupons((prev) => prev.filter((c) => c.code !== couponCode));
+  };
+
+  const updateOrderStatusAdmin = (orderId: string, status: OrderStatus) => {
+    setAllOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, status } : o))
+    );
+    setCurrentOrder((prev) => (prev && prev.id === orderId ? { ...prev, status } : prev));
+  };
+
+  // Zonal Operations & Geofencing Config (Super Admin)
+  const [operationalZones, setOperationalZones] = useState<OperationalZone[]>(() => {
+    try {
+      const saved = localStorage.getItem('g1bites_operational_zones');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return [];
+  });
+
+  const [exclusiveZoneMode, setExclusiveZoneModeState] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('g1bites_exclusive_zone_mode') === 'true';
+    } catch {}
+    return false;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('g1bites_operational_zones', JSON.stringify(operationalZones));
+    } catch {}
+  }, [operationalZones]);
+
+  const setExclusiveZoneMode = (enabled: boolean) => {
+    setExclusiveZoneModeState(enabled);
+    try {
+      localStorage.setItem('g1bites_exclusive_zone_mode', enabled ? 'true' : 'false');
+    } catch {}
+  };
+
+  const addOperationalZone = (zone: Omit<OperationalZone, 'id' | 'updatedAt'>): OperationalZone => {
+    const newZone: OperationalZone = {
+      ...zone,
+      id: `zone-${Date.now()}`,
+      updatedAt: new Date().toISOString()
+    };
+    setOperationalZones((prev) => [newZone, ...prev]);
+    return newZone;
+  };
+
+  const updateOperationalZone = (zoneId: string, updates: Partial<OperationalZone>) => {
+    setOperationalZones((prev) =>
+      prev.map((z) =>
+        z.id === zoneId ? { ...z, ...updates, updatedAt: new Date().toISOString() } : z
+      )
+    );
+  };
+
+  const deleteOperationalZone = (zoneId: string) => {
+    setOperationalZones((prev) => prev.filter((z) => z.id !== zoneId));
+  };
+
+  const haversineKm = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
+    const R = 6371;
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLon = ((lon2 - lon1) * Math.PI) / 180;
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos((lat1 * Math.PI) / 180) *
+        Math.cos((lat2 * Math.PI) / 180) *
+        Math.sin(dLon / 2) *
+        Math.sin(dLon / 2);
+    return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+  };
+
+  const checkZoneServiceability = (
+    coords?: { lat: number; lng: number } | null,
+    locationText?: string
+  ): { allowed: boolean; reason?: string; matchedZone?: OperationalZone } => {
+    if (operationalZones.length === 0 && !exclusiveZoneMode) {
+      return { allowed: true };
+    }
+
+    const normalizedLoc = (locationText || '').toLowerCase();
+    const matchesZone = (z: OperationalZone): boolean => {
+      if (coords && Number.isFinite(coords.lat) && Number.isFinite(coords.lng)) {
+        return haversineKm(coords.lat, coords.lng, z.lat, z.lng) <= z.radiusKm;
+      }
+      if (!normalizedLoc) return false;
+      const cityMatch = z.city && normalizedLoc.includes(z.city.toLowerCase());
+      const nameMatch = z.name && normalizedLoc.includes(z.name.toLowerCase());
+      return Boolean(cityMatch || nameMatch);
+    };
+
+    const stoppedMatch = operationalZones.find((z) => z.mode === 'stopped' && matchesZone(z));
+    if (stoppedMatch) {
+      return {
+        allowed: false,
+        matchedZone: stoppedMatch,
+        reason: stoppedMatch.reason || `Operations are currently paused in ${stoppedMatch.name} (${stoppedMatch.city}).`
+      };
+    }
+
+    const exclusiveZones = operationalZones.filter((z) => z.mode === 'exclusive_only');
+    const mustRestrictToAllowed = exclusiveZoneMode || exclusiveZones.length > 0;
+    if (mustRestrictToAllowed) {
+      const allowedPool =
+        exclusiveZones.length > 0
+          ? exclusiveZones
+          : operationalZones.filter((z) => z.mode === 'active');
+
+      if (allowedPool.length === 0) {
+        return {
+          allowed: false,
+          reason: 'Exclusive Zone Mode is enabled, and no active operational zones are currently open.'
+        };
+      }
+
+      const insideAllowed = allowedPool.find((z) => matchesZone(z));
+      if (!insideAllowed) {
+        return {
+          allowed: false,
+          reason: `Operations are currently restricted to: ${allowedPool.map((z) => z.name).join(', ')}.`
+        };
+      }
+      return { allowed: true, matchedZone: insideAllowed };
+    }
+
+    return { allowed: true };
   };
 
   // Address management
@@ -921,7 +1177,7 @@ export const TomatttoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     {
       id: 's-1',
       sender: 'support',
-      text: 'Hello! Welcome to Tomattto 24x7 priority support. How can I assist you today?',
+      text: 'Hello! Welcome to G1 Bites 24x7 AI Concierge. I have live access to your orders, cart, wallet, and our full menu. How can I assist you today?',
       time: 'Just now'
     }
   ]);
@@ -935,17 +1191,20 @@ export const TomatttoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setSupportMessages((prev) => [...prev, userMsg]);
 
     setTimeout(() => {
-      let reply = 'I am looking into this right now for you.';
-      const lower = text.toLowerCase();
-      if (lower.includes('order') || lower.includes('track') || lower.includes('where')) {
-        reply = 'Your active order is in progress with live GPS tracking enabled. Our delivery partner is delivering at top speed!';
-      } else if (lower.includes('refund') || lower.includes('cancel')) {
-        reply = 'Orders can be cancelled before kitchen confirmation for an instant 100% refund to your Tomattto Wallet.';
-      } else if (lower.includes('coupon') || lower.includes('discount')) {
-        reply = 'You can apply available coupons at checkout for discounts on all top restaurants!';
-      } else {
-        reply = 'Thanks for reaching out! Our concierge team has noted your query and will resolve it promptly.';
-      }
+      const reply = generateAiSupportResponse(text, {
+        isLoggedIn,
+        user,
+        currentOrder,
+        allOrders,
+        cart,
+        cartTotal,
+        selectedRestaurant,
+        appliedCoupon,
+        walletBalance,
+        selectedAddress,
+        restaurants,
+        unreadNotificationCount
+      });
       const botMsg: ChatMessage = {
         id: `sup-${Date.now() + 1}`,
         sender: 'support',
@@ -953,7 +1212,7 @@ export const TomatttoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
       setSupportMessages((prev) => [...prev, botMsg]);
-    }, 1000);
+    }, 450);
   };
 
   // Search & Filter
@@ -1462,9 +1721,390 @@ export const TomatttoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } catch {}
   }, [allRestaurantApplications]);
 
+  // Rider Support Tickets (shared between Rider App & Admin Portal)
+  const [riderTickets, setRiderTickets] = useState<RiderSupportTicket[]>(() => {
+    try {
+      const saved = localStorage.getItem('tomattto_rider_tickets');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('tomattto_rider_tickets', JSON.stringify(riderTickets));
+    } catch {}
+  }, [riderTickets]);
+
+  // Cross-tab sync for Rider Tickets
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'tomattto_rider_tickets' && e.newValue) {
+        try {
+          setRiderTickets(JSON.parse(e.newValue));
+        } catch {}
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  const syncRiderTicketToSupabase = async (ticket: RiderSupportTicket) => {
+    if (!supabase) return;
+    try {
+      await supabase.from('rider_support_tickets').upsert({
+        id: ticket.id,
+        rider_id: ticket.riderId,
+        rider_name: ticket.riderName,
+        rider_phone: ticket.riderPhone,
+        category: ticket.category,
+        priority: ticket.priority,
+        status: ticket.status,
+        subject: ticket.subject,
+        description: ticket.description,
+        order_id: ticket.orderId || null,
+        admin_notes: ticket.adminNotes || null,
+        messages: ticket.messages,
+        created_at: ticket.createdAt,
+        updated_at: ticket.updatedAt
+      });
+    } catch {
+      // Best-effort remote sync; localStorage remains authoritative offline
+    }
+  };
+
+  const refreshRiderTickets = async () => {
+    if (!supabase) return;
+    try {
+      const { data, error } = await supabase
+        .from('rider_support_tickets')
+        .select('*')
+        .order('updated_at', { ascending: false });
+      if (!error && Array.isArray(data) && data.length > 0) {
+        const mapped: RiderSupportTicket[] = data.map((row: any) => ({
+          id: row.id,
+          riderId: row.rider_id || 'rider-unknown',
+          riderName: row.rider_name || 'Delivery Partner',
+          riderPhone: row.rider_phone || '',
+          category: row.category || 'other',
+          priority: row.priority || 'medium',
+          status: row.status || 'open',
+          subject: row.subject || 'Support Issue',
+          description: row.description || '',
+          orderId: row.order_id || undefined,
+          adminNotes: row.admin_notes || undefined,
+          messages: Array.isArray(row.messages) ? row.messages : [],
+          createdAt: row.created_at || new Date().toISOString(),
+          updatedAt: row.updated_at || new Date().toISOString()
+        }));
+        setRiderTickets((prev) => {
+          const byId = new Map<string, RiderSupportTicket>();
+          for (const t of prev) byId.set(t.id, t);
+          for (const t of mapped) byId.set(t.id, t);
+          return Array.from(byId.values()).sort(
+            (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+          );
+        });
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    refreshRiderTickets();
+  }, []);
+
+  const createRiderTicket = (input: {
+    riderId?: string;
+    riderName: string;
+    riderPhone: string;
+    category: RiderTicketCategory;
+    priority: RiderTicketPriority;
+    subject: string;
+    description: string;
+    orderId?: string;
+  }): RiderSupportTicket => {
+    const now = new Date().toISOString();
+    const ticket: RiderSupportTicket = {
+      id: `TKT-${Math.floor(100000 + Math.random() * 900000)}`,
+      riderId: input.riderId || activeRiderApplicant?.id || supabaseUser?.id || 'rider-local',
+      riderName: input.riderName || 'Delivery Partner',
+      riderPhone: input.riderPhone || '',
+      category: input.category,
+      priority: input.priority,
+      status: 'open',
+      subject: input.subject.trim(),
+      description: input.description.trim(),
+      orderId: input.orderId?.trim() || undefined,
+      createdAt: now,
+      updatedAt: now,
+      messages: [
+        {
+          id: `msg-${Date.now()}`,
+          sender: 'rider',
+          senderName: input.riderName || 'Delivery Partner',
+          text: input.description.trim(),
+          createdAt: now
+        }
+      ]
+    };
+    setRiderTickets((prev) => [ticket, ...prev]);
+    syncRiderTicketToSupabase(ticket);
+    return ticket;
+  };
+
+  const replyToRiderTicket = (
+    ticketId: string,
+    sender: 'rider' | 'admin',
+    senderName: string,
+    text: string
+  ) => {
+    const clean = text.trim();
+    if (!clean) return;
+    const now = new Date().toISOString();
+    const newMsg: RiderTicketMessage = {
+      id: `msg-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      sender,
+      senderName,
+      text: clean,
+      createdAt: now
+    };
+    setRiderTickets((prev) =>
+      prev.map((t) => {
+        if (t.id !== ticketId) return t;
+        const nextStatus: RiderTicketStatus =
+          sender === 'admin' && t.status === 'open' ? 'in_progress' : t.status;
+        const updated: RiderSupportTicket = {
+          ...t,
+          status: nextStatus,
+          updatedAt: now,
+          messages: [...t.messages, newMsg]
+        };
+        syncRiderTicketToSupabase(updated);
+        return updated;
+      })
+    );
+  };
+
+  const updateRiderTicketStatus = (
+    ticketId: string,
+    status: RiderTicketStatus,
+    adminNotes?: string
+  ) => {
+    const now = new Date().toISOString();
+    setRiderTickets((prev) =>
+      prev.map((t) => {
+        if (t.id !== ticketId) return t;
+        const updated: RiderSupportTicket = {
+          ...t,
+          status,
+          updatedAt: now,
+          adminNotes: adminNotes !== undefined ? adminNotes : t.adminNotes
+        };
+        syncRiderTicketToSupabase(updated);
+        return updated;
+      })
+    );
+  };
+
+  // Rider Gear Store Catalog & Orders (shared between Rider App & Admin Portal)
+  const DEFAULT_GEAR_CATALOG: RiderGearProduct[] = [
+    {
+      id: 'gear-bag-01',
+      name: 'G1 Bites Thermal Delivery Bag (35L)',
+      category: 'bag',
+      description: 'Waterproof insulated backpack with hot/cold divider & reflective strips.',
+      price: 499,
+      emoji: '🎒',
+      inStock: true,
+      stockCount: 45
+    },
+    {
+      id: 'gear-tshirt-01',
+      name: 'G1 Bites Rider Polo T-Shirt',
+      category: 'tshirt',
+      description: 'Breathable dry-fit fleet polo with official G1 Bites branding.',
+      price: 249,
+      sizes: ['S', 'M', 'L', 'XL', 'XXL'],
+      emoji: '👕',
+      inStock: true,
+      stockCount: 120
+    },
+    {
+      id: 'gear-wind-01',
+      name: 'G1 Bites Windcheater Jacket',
+      category: 'windcheater',
+      description: 'Lightweight windproof & night-reflective riding jacket.',
+      price: 599,
+      sizes: ['M', 'L', 'XL', 'XXL'],
+      emoji: '🧥',
+      inStock: true,
+      stockCount: 60
+    },
+    {
+      id: 'gear-rain-01',
+      name: 'Heavy-Duty Monsoon Raincoat Set',
+      category: 'raincoat',
+      description: 'Full-body seam-sealed waterproof jacket + pant for monsoon rides.',
+      price: 699,
+      sizes: ['M', 'L', 'XL', 'XXL'],
+      emoji: '🌧️',
+      inStock: true,
+      stockCount: 55
+    },
+    {
+      id: 'gear-vest-01',
+      name: 'Night Reflective Safety Vest & Cap',
+      category: 'accessory',
+      description: 'High-visibility safety vest + official G1 Bites rider cap.',
+      price: 199,
+      emoji: '🦺',
+      inStock: true,
+      stockCount: 80
+    }
+  ];
+
+  const [riderGearCatalog, setRiderGearCatalog] = useState<RiderGearProduct[]>(() => {
+    try {
+      const saved = localStorage.getItem('tomattto_rider_gear_catalog');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return DEFAULT_GEAR_CATALOG;
+  });
+
+  const [riderGearOrders, setRiderGearOrders] = useState<RiderGearOrder[]>(() => {
+    try {
+      const saved = localStorage.getItem('tomattto_rider_gear_orders');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('tomattto_rider_gear_catalog', JSON.stringify(riderGearCatalog));
+    } catch {}
+  }, [riderGearCatalog]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('tomattto_rider_gear_orders', JSON.stringify(riderGearOrders));
+    } catch {}
+  }, [riderGearOrders]);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'tomattto_rider_gear_catalog' && e.newValue) {
+        try { setRiderGearCatalog(JSON.parse(e.newValue)); } catch {}
+      }
+      if (e.key === 'tomattto_rider_gear_orders' && e.newValue) {
+        try { setRiderGearOrders(JSON.parse(e.newValue)); } catch {}
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  const placeRiderGearOrder = (input: {
+    riderId?: string;
+    riderName: string;
+    riderPhone: string;
+    deliveryAddress: string;
+    items: RiderGearOrderItem[];
+    paymentMethod: 'cod' | 'deduct_from_payout';
+  }): RiderGearOrder => {
+    const now = new Date().toISOString();
+    const totalAmount = input.items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
+    const order: RiderGearOrder = {
+      id: `GEAR-${Math.floor(100000 + Math.random() * 900000)}`,
+      riderId: input.riderId || activeRiderApplicant?.id || supabaseUser?.id || 'rider-local',
+      riderName: input.riderName || 'Delivery Partner',
+      riderPhone: input.riderPhone || '',
+      deliveryAddress: input.deliveryAddress.trim() || 'Hub Pickup',
+      items: input.items,
+      totalAmount,
+      paymentMethod: input.paymentMethod,
+      status: 'pending',
+      createdAt: now,
+      updatedAt: now
+    };
+    setRiderGearOrders((prev) => [order, ...prev]);
+    // Decrement stock locally
+    setRiderGearCatalog((prev) =>
+      prev.map((p) => {
+        const orderedQty = input.items
+          .filter((i) => i.productId === p.id)
+          .reduce((s, i) => s + i.quantity, 0);
+        if (!orderedQty) return p;
+        const nextStock = Math.max(0, p.stockCount - orderedQty);
+        return { ...p, stockCount: nextStock, inStock: nextStock > 0 };
+      })
+    );
+    return order;
+  };
+
+  const updateRiderGearOrderStatus = (
+    orderId: string,
+    status: RiderGearOrderStatus,
+    trackingNote?: string
+  ) => {
+    const now = new Date().toISOString();
+    setRiderGearOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId
+          ? {
+              ...o,
+              status,
+              updatedAt: now,
+              trackingNote: trackingNote !== undefined ? trackingNote : o.trackingNote
+            }
+          : o
+      )
+    );
+  };
+
+  const updateRiderGearProduct = (productId: string, updates: Partial<RiderGearProduct>) => {
+    setRiderGearCatalog((prev) =>
+      prev.map((p) => (p.id === productId ? { ...p, ...updates } : p))
+    );
+  };
+
+  const addRiderGearProduct = (product: Omit<RiderGearProduct, 'id'>) => {
+    const newProd: RiderGearProduct = {
+      ...product,
+      id: `gear-${Date.now()}`
+    };
+    setRiderGearCatalog((prev) => [newProd, ...prev]);
+  };
+
   // Demo Walkthrough
   const [demoStep, setDemoStep] = useState<number>(0);
   const [isDemoActive, setIsDemoActive] = useState<boolean>(false);
+
+  // Multi-Language Support (English, Hindi, Punjabi)
+  const [language, setLanguage] = useState<AppLanguage>(() => {
+    try {
+      const saved = localStorage.getItem('tomattto_app_language') as AppLanguage;
+      if (saved === 'en' || saved === 'hi' || saved === 'pa') return saved;
+    } catch {}
+    return 'en';
+  });
+
+  const languageRef = React.useRef<AppLanguage>(language);
+  useEffect(() => {
+    languageRef.current = language;
+    try {
+      localStorage.setItem('tomattto_app_language', language);
+    } catch {}
+    document.documentElement.lang = language;
+    applyDomTranslations(language);
+  }, [language]);
+
+  useEffect(() => {
+    const stopObserver = startDomTranslationObserver(() => languageRef.current);
+    return stopObserver;
+  }, []);
+
+  const t = (text: string) => translatePhrase(text, language);
 
   // Dark mode effect
   useEffect(() => {
@@ -1473,6 +2113,9 @@ export const TomatttoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } else {
       document.documentElement.removeAttribute('data-theme');
     }
+    try {
+      (window as any).G1NativeSystem?.setLightStatusBar(!isDarkMode);
+    } catch {}
   }, [isDarkMode]);
 
   const toggleDarkMode = () => setIsDarkMode((prev) => !prev);
@@ -1534,16 +2177,36 @@ export const TomatttoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const cartTotal = cart.reduce((sum, i) => sum + i.itemTotal, 0);
   const itemCount = cart.reduce((sum, i) => sum + i.quantity, 0);
 
-  const applyCoupon = (code: string): boolean => {
-    const found = COUPONS.find((c) => c.code.toUpperCase() === code.trim().toUpperCase());
-    if (found) {
-      setAppliedCoupon(found);
-      return true;
+  // Auto-remove applied coupon if cart empties or drops below minOrderValue
+  useEffect(() => {
+    if (appliedCoupon && (cart.length === 0 || cartTotal < appliedCoupon.minOrderValue)) {
+      setAppliedCoupon(null);
     }
-    return false;
+  }, [cart.length, cartTotal, appliedCoupon]);
+
+  const applyCoupon = (code: string): boolean => {
+    const normalized = code.trim().toUpperCase();
+    const found = coupons.find((c) => c.code.toUpperCase() === normalized);
+    if (!found) {
+      setCouponErrorMessage('Invalid coupon code. Try G1BITES50');
+      return false;
+    }
+    if (cartTotal < found.minOrderValue) {
+      const needed = Math.max(1, Math.ceil(found.minOrderValue - cartTotal));
+      setCouponErrorMessage(`Add ₹${needed} more to apply ${found.code} (Min order ₹${found.minOrderValue})`);
+      return false;
+    }
+    if (usedCoupons.includes(found.code.toUpperCase())) {
+      setCouponErrorMessage(`Coupon ${found.code} has already been used on your account.`);
+      return false;
+    }
+    setCouponErrorMessage(null);
+    setAppliedCoupon(found);
+    return true;
   };
 
   const removeCoupon = () => {
+    setCouponErrorMessage(null);
     setAppliedCoupon(null);
   };
 
@@ -1560,9 +2223,30 @@ export const TomatttoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return false;
     }
 
+    const zoneCheck = checkZoneServiceability(null, selectedAddress || selectedRestaurant?.address);
+    if (!zoneCheck.allowed) {
+      setOrderError(zoneCheck.reason || 'Operations are currently unavailable in your selected delivery zone.');
+      return false;
+    }
+
     const effectiveTip = Math.max(0, tipAmount !== undefined ? tipAmount : (selectedTip || 0));
-    const effectiveDeliveryFee = appliedCoupon?.code === 'FREESHIP' ? 0 : PRICING_CONFIG.CUSTOMER_DELIVERY_FEE;
+    const validCoupon =
+      appliedCoupon && cartTotal >= appliedCoupon.minOrderValue && !usedCoupons.includes(appliedCoupon.code.toUpperCase())
+        ? appliedCoupon
+        : null;
+    const computedDiscount =
+      validCoupon && validCoupon.code !== 'FREESHIP'
+        ? Math.min(validCoupon.maxDiscount, (cartTotal * validCoupon.discountPercentage) / 100)
+        : 0;
+    const effectiveDeliveryFee = validCoupon?.code === 'FREESHIP' ? 0 : PRICING_CONFIG.CUSTOMER_DELIVERY_FEE;
     const effectivePlatformFee = PRICING_CONFIG.CUSTOMER_PLATFORM_FEE;
+    const computedTax = Math.round(cartTotal * 0.05);
+    const computedFinalTotal = Math.max(0, cartTotal - computedDiscount + effectiveDeliveryFee + effectivePlatformFee + computedTax + effectiveTip);
+
+    if (paymentMethod === 'cod' && computedFinalTotal > 350) {
+      setOrderError('Cash on Delivery (COD) is only available for orders up to ₹350. Please pay online.');
+      return false;
+    }
     const effectiveCommission = PRICING_CONFIG.RESTAURANT_COMMISSION_PER_ORDER;
     const deliveryDistanceKm = Number(selectedRestaurant.distanceKm) || 2.5;
     const riderRatePerKm = PRICING_CONFIG.RIDER_PAYOUT_PER_KM;
@@ -1592,7 +2276,7 @@ export const TomatttoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           },
           p_items: rpcItems,
           p_payment_method: paymentMethod,
-          p_coupon_code: appliedCoupon ? appliedCoupon.code : null,
+          p_coupon_code: validCoupon ? validCoupon.code : null,
           p_tip_amount: effectiveTip,
           p_delivery_instructions: null,
           p_special_cooking_instructions: null
@@ -1625,22 +2309,11 @@ export const TomatttoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             riderRatePerKm,
             riderPayout,
             customTip: effectiveTip,
-            taxAmount: Number(data.tax_amount ?? Math.round(cartTotal * 0.05)),
-            discountAmount: Number(data.discount_amount ?? (appliedCoupon ? Math.min(appliedCoupon.maxDiscount, (cartTotal * appliedCoupon.discountPercentage) / 100) : 0)),
+            taxAmount: Number(data.tax_amount ?? computedTax),
+            discountAmount: Number(data.discount_amount ?? computedDiscount),
             tipAmount: Number(data.tip_amount ?? effectiveTip),
-            totalAmount: Number(
-              data.total_amount ??
-                Math.max(
-                  0,
-                  cartTotal -
-                    (appliedCoupon ? Math.min(appliedCoupon.maxDiscount, (cartTotal * appliedCoupon.discountPercentage) / 100) : 0) +
-                    effectiveDeliveryFee +
-                    effectivePlatformFee +
-                    Math.round(cartTotal * 0.05) +
-                    effectiveTip
-                )
-            ),
-            appliedCoupon: appliedCoupon || undefined,
+            totalAmount: Number(data.total_amount ?? computedFinalTotal),
+            appliedCoupon: validCoupon || undefined,
             paymentMethod,
             deliveryAddress: {
               label: 'Home',
@@ -1657,6 +2330,14 @@ export const TomatttoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           setIncomingOrder(serverOrder);
           setPartnerOrders((prev) => [serverOrder, ...prev]);
           clearCart();
+          if (validCoupon) {
+            setUsedCoupons((prev) =>
+              prev.includes(validCoupon.code.toUpperCase())
+                ? prev
+                : [...prev, validCoupon.code.toUpperCase()]
+            );
+            setAppliedCoupon(null);
+          }
           setSelectedTip(0);
 
           try {
@@ -2576,6 +3257,126 @@ export const TomatttoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setRiderOnboardingStatus('not_started');
   };
 
+  const saveRiderProfileDetails = (updates: {
+    fullName?: string;
+    phone?: string;
+    email?: string;
+    bloodGroup?: 'A+' | 'A-' | 'B+' | 'B-' | 'O+' | 'O-' | 'AB+' | 'AB-' | '';
+    city?: string;
+    state?: string;
+    residentialAddress?: string;
+    emergencyContactName?: string;
+    emergencyContactPhone?: string;
+    vehicleType?: RiderVehicleType;
+    vehicleModel?: string;
+    vehicleNumber?: string;
+    approveOnboarding?: boolean;
+  }) => {
+    const cleanName = updates.fullName?.trim();
+    const cleanPhone = updates.phone?.trim();
+    const cleanEmail = updates.email?.trim();
+
+    if (cleanName || cleanPhone || cleanEmail) {
+      updateUserProfile({
+        ...(cleanName ? { name: cleanName } : {}),
+        ...(cleanPhone ? { phone: cleanPhone } : {}),
+        ...(cleanEmail ? { email: cleanEmail } : {})
+      });
+    }
+
+    setPersistedRiderApp((prev: any) => {
+      const next = {
+        ...(prev || {}),
+        ...(cleanName ? { full_name: cleanName } : {}),
+        ...(cleanPhone ? { phone: cleanPhone } : {}),
+        ...(cleanEmail ? { email: cleanEmail } : {}),
+        ...(updates.city !== undefined ? { city: updates.city.trim() } : {}),
+        ...(updates.state !== undefined ? { state: updates.state.trim() } : {}),
+        ...(updates.bloodGroup !== undefined ? { blood_group: updates.bloodGroup } : {}),
+        ...(updates.emergencyContactName !== undefined ? { emergency_contact_name: updates.emergencyContactName.trim() } : {}),
+        ...(updates.emergencyContactPhone !== undefined ? { emergency_contact_phone: updates.emergencyContactPhone.trim() } : {}),
+        ...(updates.vehicleType !== undefined ? { vehicle_type: updates.vehicleType } : {}),
+        ...(updates.vehicleModel !== undefined ? { vehicle_model: updates.vehicleModel.trim() } : {}),
+        ...(updates.vehicleNumber !== undefined ? { vehicle_number: updates.vehicleNumber.trim().toUpperCase() } : {})
+      };
+      try {
+        localStorage.setItem('tomattto_rider_profile', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+
+    setAllRiderApplications((prev) => {
+      const targetEmail = cleanEmail || user?.email;
+      const targetPhone = cleanPhone || user?.phone || demoRiderUser?.phone;
+      const existingIdx = prev.findIndex(
+        (a) =>
+          (demoRiderUser?.id && a.id === demoRiderUser.id) ||
+          (supabaseUser?.id && a.userId === supabaseUser.id) ||
+          (targetEmail && a.email && a.email.toLowerCase() === targetEmail.toLowerCase()) ||
+          (targetPhone && a.phone === targetPhone)
+      );
+
+      if (existingIdx >= 0) {
+        const next = [...prev];
+        const cur = next[existingIdx];
+        next[existingIdx] = {
+          ...cur,
+          ...(cleanName ? { fullName: cleanName } : {}),
+          ...(cleanPhone ? { phone: cleanPhone } : {}),
+          ...(cleanEmail ? { email: cleanEmail } : {}),
+          ...(updates.bloodGroup ? { bloodGroup: updates.bloodGroup } : {}),
+          ...(updates.city !== undefined ? { city: updates.city.trim() } : {}),
+          ...(updates.state !== undefined ? { state: updates.state.trim() } : {}),
+          ...(updates.residentialAddress !== undefined ? { residentialAddress: updates.residentialAddress.trim() } : {}),
+          ...(updates.emergencyContactName !== undefined ? { emergencyContactName: updates.emergencyContactName.trim() } : {}),
+          ...(updates.emergencyContactPhone !== undefined ? { emergencyContactPhone: updates.emergencyContactPhone.trim() } : {}),
+          ...(updates.vehicleType !== undefined ? { vehicleType: updates.vehicleType } : {}),
+          ...(updates.vehicleModel !== undefined ? { vehicleModel: updates.vehicleModel.trim() } : {}),
+          ...(updates.vehicleNumber !== undefined ? { vehicleNumber: updates.vehicleNumber.trim().toUpperCase() } : {}),
+          ...(updates.approveOnboarding ? { status: 'approved' as const } : {})
+        };
+        return next;
+      }
+
+      const newApp: RiderOnboardingApplication = {
+        id: supabaseUser?.id || `rdr-${Date.now()}`,
+        applicationRef: `G1-RDR-${Math.floor(1000 + Math.random() * 9000)}`,
+        userId: supabaseUser?.id || user?.id,
+        fullName: cleanName || user?.name || '',
+        profilePhoto: user?.avatarUrl || '',
+        phone: cleanPhone || user?.phone || '',
+        email: cleanEmail || user?.email || '',
+        city: updates.city?.trim() || '',
+        state: updates.state?.trim() || '',
+        residentialAddress: updates.residentialAddress?.trim() || updates.city?.trim() || '',
+        bloodGroup: (updates.bloodGroup || 'O+') as RiderOnboardingApplication['bloodGroup'],
+        gender: 'Male',
+        dob: '',
+        emergencyContactName: updates.emergencyContactName?.trim() || '',
+        emergencyContactPhone: updates.emergencyContactPhone?.trim() || '',
+        vehicleType: updates.vehicleType || 'Motorcycle',
+        vehicleModel: updates.vehicleModel?.trim() || '',
+        vehicleNumber: updates.vehicleNumber?.trim().toUpperCase() || '',
+        documents: {} as RiderKycDocuments,
+        bankDetails: {
+          accountHolderName: cleanName || user?.name || '',
+          bankName: '',
+          accountNumber: '',
+          ifscCode: '',
+          upiId: ''
+        },
+        status: updates.approveOnboarding ? 'approved' : 'draft',
+        tier: 'bronze',
+        submittedAt: new Date().toLocaleDateString()
+      };
+      return [newApp, ...prev];
+    });
+
+    if (updates.approveOnboarding) {
+      setRiderOnboardingStatus('approved');
+    }
+  };
+
   const verifyRiderQualification = async (
     appId: string,
     status: 'verified' | 'rejected',
@@ -3441,6 +4242,9 @@ export const TomatttoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setAppMode,
         isDarkMode,
         toggleDarkMode,
+        language,
+        setLanguage,
+        t,
         isPhoneFrame,
         setIsPhoneFrame,
         customerScreen,
@@ -3460,6 +4264,7 @@ export const TomatttoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         cartTotal,
         itemCount,
         appliedCoupon,
+        couponErrorMessage,
         applyCoupon,
         removeCoupon,
         currentOrder,
@@ -3578,7 +4383,28 @@ export const TomatttoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         verifyRiderDocument,
         loginDemoRider,
         resetRiderOnboarding,
+        saveRiderProfileDetails,
         verifyRiderQualification,
+        riderTickets,
+        createRiderTicket,
+        replyToRiderTicket,
+        updateRiderTicketStatus,
+        refreshRiderTickets,
+        riderGearCatalog,
+        riderGearOrders,
+        placeRiderGearOrder,
+        updateRiderGearOrderStatus,
+        updateRiderGearProduct,
+        addRiderGearProduct,
+        operationalZones,
+        exclusiveZoneMode,
+        setExclusiveZoneMode,
+        addOperationalZone,
+        updateOperationalZone,
+        deleteOperationalZone,
+        checkZoneServiceability,
+        deleteCoupon,
+        updateOrderStatusAdmin,
         allRestaurantApplications,
         isAppsLoading,
         appsError,

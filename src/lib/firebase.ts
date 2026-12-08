@@ -39,7 +39,7 @@ googleAuthProvider.setCustomParameters({ prompt: 'select_account' });
 const GOOGLE_BRIDGE_URL = 'https://tomato-iota-lemon.vercel.app/google-mobile-auth';
 
 function getMobileScheme(): string {
-  const prefix = import.meta.env.VITE_APP_SCHEME_PREFIX || 'com.g1bites';
+  const prefix = import.meta.env.VITE_APP_SCHEME_PREFIX || 'com.g1bitess';
   const portal = (import.meta.env.VITE_APP_PORTAL || 'customer').toLowerCase();
   if (portal === 'partner') return `${prefix}.partner`;
   if (portal === 'rider') return `${prefix}.rider`;
@@ -73,7 +73,13 @@ async function signInWithGoogleNativeBridge(): Promise<UserCredential> {
     };
 
     CapApp.addListener('appUrlOpen', async ({ url }) => {
-      if (!url || !url.startsWith(`${scheme}://auth-callback`)) return;
+      const portal = (import.meta.env.VITE_APP_PORTAL || 'customer').toLowerCase();
+      const isMatchingCallback =
+        Boolean(url) &&
+        (url.startsWith(`${scheme}://auth-callback`) ||
+          url.startsWith(`com.g1bites.${portal}://auth-callback`) ||
+          url.startsWith(`com.g1bitess.${portal}://auth-callback`));
+      if (!isMatchingCallback) return;
       if (settled) return;
       settled = true;
       await cleanup();

@@ -147,7 +147,7 @@ export const RiderEarningsSection: React.FC<RiderEarningsSectionProps> = ({
             <TrendingUp size={16} color="var(--color-primary)" />
             <span>Earnings Component Breakdown</span>
           </h4>
-          <span style={{ fontSize: '10.5px', color: 'var(--color-text-muted)', fontWeight: 600 }}>Tomattto Pay V2</span>
+          <span style={{ fontSize: '10.5px', color: 'var(--color-text-muted)', fontWeight: 600 }}>G1 Bites Pay V2</span>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>

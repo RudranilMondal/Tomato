@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useTomattto } from '../../context/TomatttoContext';
 import { X, ShieldCheck, Check, Smartphone, CreditCard, Banknote, Sparkles, Lock } from 'lucide-react';
 import { openRazorpayCheckout } from '../../lib/razorpay';
@@ -118,14 +118,25 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose }) =
   const isTestOneRupee = import.meta.env.VITE_RAZORPAY_TEST_ONE_RUPEE === 'true';
   const hasRazorpayKey = Boolean(import.meta.env.VITE_RAZORPAY_KEY_ID);
 
-  const discountAmount = appliedCoupon
-    ? Math.min(appliedCoupon.maxDiscount, (cartTotal * appliedCoupon.discountPercentage) / 100)
-    : 0;
-  const deliveryFee = appliedCoupon?.code === 'FREESHIP' ? 0 : PRICING_CONFIG.CUSTOMER_DELIVERY_FEE;
+  const discountAmount =
+    appliedCoupon && appliedCoupon.code !== 'FREESHIP' && cartTotal >= appliedCoupon.minOrderValue
+      ? Math.min(appliedCoupon.maxDiscount, (cartTotal * appliedCoupon.discountPercentage) / 100)
+      : 0;
+  const deliveryFee =
+    appliedCoupon?.code === 'FREESHIP' && cartTotal >= appliedCoupon.minOrderValue
+      ? 0
+      : PRICING_CONFIG.CUSTOMER_DELIVERY_FEE;
   const platformFee = PRICING_CONFIG.CUSTOMER_PLATFORM_FEE;
   const taxAmount = Math.round(cartTotal * 0.05);
   const tipAmount = selectedTip || 0;
-  const finalPayable = cartTotal - discountAmount + deliveryFee + platformFee + taxAmount + tipAmount;
+  const finalPayable = Math.max(0, cartTotal - discountAmount + deliveryFee + platformFee + taxAmount + tipAmount);
+  const isCodAllowed = finalPayable <= 350;
+
+  useEffect(() => {
+    if (!isCodAllowed && selectedMethod === 'cod') {
+      setSelectedMethod('upi');
+    }
+  }, [isCodAllowed, selectedMethod]);
 
   const handlePay = async () => {
     if (isProcessing || isPlacingOrder) return;
@@ -310,57 +321,76 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose }) =
             </div>
           </div>
 
-          {/* COD */}
-          <div
-            onClick={() => setSelectedMethod('cod')}
-            style={{
-              padding: '12px 14px',
-              borderRadius: 'var(--radius-md)',
-              border: selectedMethod === 'cod' ? '1.5px solid var(--color-primary)' : '1px solid var(--color-border)',
-              backgroundColor: selectedMethod === 'cod' ? 'var(--color-primary-light)' : 'var(--color-surface)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              cursor: 'pointer'
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          {/* COD (Only available for orders up to ₹350) */}
+          {isCodAllowed ? (
+            <div
+              onClick={() => setSelectedMethod('cod')}
+              style={{
+                padding: '12px 14px',
+                borderRadius: 'var(--radius-md)',
+                border: selectedMethod === 'cod' ? '1.5px solid var(--color-primary)' : '1px solid var(--color-border)',
+                backgroundColor: selectedMethod === 'cod' ? 'var(--color-primary-light)' : 'var(--color-surface)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                cursor: 'pointer'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div
+                  style={{
+                    width: '36px',
+                    height: '36px',
+                    borderRadius: '8px',
+                    backgroundColor: 'rgba(230, 126, 34, 0.15)',
+                    color: '#D35400',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center'
+                  }}
+                >
+                  <Banknote size={18} />
+                </div>
+                <div>
+                  <span style={{ fontSize: '13px', fontWeight: 700, display: 'block' }}>Cash on Delivery (COD)</span>
+                  <span style={{ fontSize: '11px', color: 'var(--color-text-muted)' }}>Pay cash or UPI at delivery doorstep</span>
+                </div>
+              </div>
+
               <div
                 style={{
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: '8px',
-                  backgroundColor: 'rgba(230, 126, 34, 0.15)',
-                  color: '#D35400',
+                  width: '18px',
+                  height: '18px',
+                  borderRadius: '50%',
+                  border: `2px solid ${selectedMethod === 'cod' ? 'var(--color-primary)' : 'var(--color-border)'}`,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center'
                 }}
               >
-                <Banknote size={18} />
-              </div>
-              <div>
-                <span style={{ fontSize: '13px', fontWeight: 700, display: 'block' }}>Cash on Delivery (COD)</span>
-                <span style={{ fontSize: '11px', color: 'var(--color-text-muted)' }}>Pay cash or UPI at delivery doorstep</span>
+                {selectedMethod === 'cod' && (
+                  <div style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: 'var(--color-primary)' }} />
+                )}
               </div>
             </div>
-
+          ) : (
             <div
               style={{
-                width: '18px',
-                height: '18px',
-                borderRadius: '50%',
-                border: `2px solid ${selectedMethod === 'cod' ? 'var(--color-primary)' : 'var(--color-border)'}`,
+                padding: '12px 14px',
+                borderRadius: 'var(--radius-md)',
+                border: '1px dashed var(--color-border)',
+                backgroundColor: 'var(--color-surface-muted)',
+                fontSize: '11.5px',
+                color: 'var(--color-text-muted)',
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'center'
+                gap: '8px'
               }}
             >
-              {selectedMethod === 'cod' && (
-                <div style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: 'var(--color-primary)' }} />
-              )}
+              <Banknote size={16} />
+              <span>Cash on Delivery is not available for orders above ₹350. Please pay via UPI or Card.</span>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Transparent Bill Breakdown Summary */}

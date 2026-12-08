@@ -76,6 +76,15 @@ body {
   --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.6);
 }
 
+/* Scoped Deep Burgundy Theme for G1 Bites Rider App (#5C0122 logo) */
+[data-portal="rider"] {
+  --color-primary: #8E0B38;
+  --color-primary-hover: #5C0122;
+  --color-primary-light: rgba(92, 1, 34, 0.12);
+  --color-primary-glow: rgba(142, 11, 56, 0.30);
+  --shadow-glow: 0 10px 25px rgba(92, 1, 34, 0.30);
+}
+
 * {
   margin: 0;
   padding: 0;

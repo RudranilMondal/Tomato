@@ -464,19 +464,7 @@ export const RestaurantOnboardingWizard: React.FC<RestaurantOnboardingWizardProp
       newErrors.gst = 'GST Registration Certificate is required';
     }
 
-    // Feature 3: Mandatory Personal KYC Documents Validation
-    if (!aadhaarFrontDoc) {
-      newErrors.aadhaarFront = 'Aadhaar Card Front photo is required';
-    }
-    if (!aadhaarBackDoc) {
-      newErrors.aadhaarBack = 'Aadhaar Card Back photo is required';
-    }
-    if (!personalPanFrontDoc) {
-      newErrors.personalPanFront = 'Personal PAN Card Front photo is required';
-    }
-    if (!personalPanBackDoc) {
-      newErrors.personalPanBack = 'Personal PAN Card Back photo is required';
-    }
+    // Personal KYC documents are optional / not required for Restaurant Partner onboarding
 
     setStep2Errors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -791,14 +779,16 @@ export const RestaurantOnboardingWizard: React.FC<RestaurantOnboardingWizardProp
           zIndex: 100,
           backgroundColor: '#FFFFFF',
           borderBottom: '1px solid #E5E7EB',
-          padding: '14px 24px',
+          padding: 'max(12px, env(safe-area-inset-top)) 16px 12px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '10px',
           boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)'
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', minWidth: 0 }}>
           <button
             onClick={onBack}
             style={{
@@ -1872,10 +1862,12 @@ export const RestaurantOnboardingWizard: React.FC<RestaurantOnboardingWizardProp
                 backgroundColor: '#FFFFFF',
                 borderTop: '1px solid #E5E7EB',
                 borderRadius: '16px',
-                padding: '16px 24px',
+                padding: '14px 18px max(14px, env(safe-area-inset-bottom))',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '10px',
                 boxShadow: '0 -4px 16px rgba(0, 0, 0, 0.06)',
                 zIndex: 90
               }}
@@ -2705,239 +2697,7 @@ export const RestaurantOnboardingWizard: React.FC<RestaurantOnboardingWizardProp
                   </div>
                 )}
 
-                {/* Feature 3: Mandatory Personal KYC Verification Section */}
-                <div style={{ marginTop: '20px', paddingTop: '20px', borderTop: '2px solid #E5E7EB' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
-                    <div
-                      style={{
-                        width: '32px',
-                        height: '32px',
-                        borderRadius: '8px',
-                        backgroundColor: 'rgba(255, 75, 58, 0.1)',
-                        color: 'var(--color-primary)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center'
-                      }}
-                    >
-                      <ShieldCheck size={18} />
-                    </div>
-                    <div>
-                      <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#111827', margin: 0 }}>
-                        Personal KYC & Identity Verification <span style={{ color: '#EF4444' }}>*</span>
-                      </h3>
-                      <p style={{ fontSize: '12px', color: '#6B7280', margin: '2px 0 0' }}>
-                        Statutory compliance requires both Front and Back photos for Aadhaar and Personal PAN verification.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px', marginTop: '16px' }}>
-                    {/* 1. Aadhaar Card Front */}
-                    <div id="field-step2-aadhaarFront">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                        <label style={{ fontSize: '13px', fontWeight: 700, color: '#374151' }}>
-                          Aadhaar Card — Front Side <span style={{ color: '#EF4444' }}>*</span>
-                        </label>
-                        <span
-                          style={{
-                            fontSize: '10px',
-                            fontWeight: 700,
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            backgroundColor: aadhaarFrontDoc ? 'rgba(46, 204, 113, 0.15)' : 'rgba(243, 156, 18, 0.15)',
-                            color: aadhaarFrontDoc ? 'var(--color-veg)' : '#D97706'
-                          }}
-                        >
-                          {aadhaarFrontDoc ? '✓ Uploaded' : 'Missing'}
-                        </span>
-                      </div>
-                      {aadhaarFrontDoc ? (
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderRadius: '10px', backgroundColor: '#F9FAFB', border: '1px solid #D1D5DB' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                            <div style={{ width: '36px', height: '36px', borderRadius: '6px', overflow: 'hidden', backgroundColor: '#EFF6FF', flexShrink: 0 }}>
-                              {aadhaarFrontDoc.previewUrl ? (
-                                <img src={aadhaarFrontDoc.previewUrl} alt="Aadhaar Front" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                              ) : (
-                                <FileCheck size={18} />
-                              )}
-                            </div>
-                            <div style={{ minWidth: 0 }}>
-                              <p style={{ fontSize: '12px', fontWeight: 700, color: '#111827', margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{aadhaarFrontDoc.name}</p>
-                              <p style={{ fontSize: '10px', color: '#6B7280', margin: '2px 0 0' }}>{aadhaarFrontDoc.size}</p>
-                            </div>
-                          </div>
-                          <button type="button" onClick={() => removeDoc('aadhaarFront')} style={{ padding: '4px 8px', borderRadius: '4px', backgroundColor: '#FEE2E2', color: '#DC2626', border: 'none', cursor: 'pointer' }}>
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      ) : (
-                        <label style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '18px 12px', borderRadius: '10px', border: step2Errors.aadhaarFront ? '1.5px dashed #EF4444' : '2px dashed #D1D5DB', backgroundColor: '#FAFAFA', cursor: 'pointer' }}>
-                          <Upload size={20} color="#6B7280" style={{ marginBottom: '6px' }} />
-                          <span style={{ fontSize: '12px', fontWeight: 700, color: '#374151' }}>Upload Aadhaar Front</span>
-                          <span style={{ fontSize: '10px', color: '#9CA3AF' }}>Photo with portrait & number (Max 5MB)</span>
-                          <input type="file" accept=".pdf,image/png,image/jpeg,image/jpg" onChange={(e) => handleDocUpload('aadhaarFront', e)} style={{ display: 'none' }} />
-                        </label>
-                      )}
-                      {step2Errors.aadhaarFront && (
-                        <p style={{ fontSize: '11px', color: '#EF4444', margin: '4px 0 0' }}>{step2Errors.aadhaarFront}</p>
-                      )}
-                    </div>
-
-                    {/* 2. Aadhaar Card Back */}
-                    <div id="field-step2-aadhaarBack">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                        <label style={{ fontSize: '13px', fontWeight: 700, color: '#374151' }}>
-                          Aadhaar Card — Back Side <span style={{ color: '#EF4444' }}>*</span>
-                        </label>
-                        <span
-                          style={{
-                            fontSize: '10px',
-                            fontWeight: 700,
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            backgroundColor: aadhaarBackDoc ? 'rgba(46, 204, 113, 0.15)' : 'rgba(243, 156, 18, 0.15)',
-                            color: aadhaarBackDoc ? 'var(--color-veg)' : '#D97706'
-                          }}
-                        >
-                          {aadhaarBackDoc ? '✓ Uploaded' : 'Missing'}
-                        </span>
-                      </div>
-                      {aadhaarBackDoc ? (
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderRadius: '10px', backgroundColor: '#F9FAFB', border: '1px solid #D1D5DB' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                            <div style={{ width: '36px', height: '36px', borderRadius: '6px', overflow: 'hidden', backgroundColor: '#EFF6FF', flexShrink: 0 }}>
-                              {aadhaarBackDoc.previewUrl ? (
-                                <img src={aadhaarBackDoc.previewUrl} alt="Aadhaar Back" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                              ) : (
-                                <FileCheck size={18} />
-                              )}
-                            </div>
-                            <div style={{ minWidth: 0 }}>
-                              <p style={{ fontSize: '12px', fontWeight: 700, color: '#111827', margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{aadhaarBackDoc.name}</p>
-                              <p style={{ fontSize: '10px', color: '#6B7280', margin: '2px 0 0' }}>{aadhaarBackDoc.size}</p>
-                            </div>
-                          </div>
-                          <button type="button" onClick={() => removeDoc('aadhaarBack')} style={{ padding: '4px 8px', borderRadius: '4px', backgroundColor: '#FEE2E2', color: '#DC2626', border: 'none', cursor: 'pointer' }}>
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      ) : (
-                        <label style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '18px 12px', borderRadius: '10px', border: step2Errors.aadhaarBack ? '1.5px dashed #EF4444' : '2px dashed #D1D5DB', backgroundColor: '#FAFAFA', cursor: 'pointer' }}>
-                          <Upload size={20} color="#6B7280" style={{ marginBottom: '6px' }} />
-                          <span style={{ fontSize: '12px', fontWeight: 700, color: '#374151' }}>Upload Aadhaar Back</span>
-                          <span style={{ fontSize: '10px', color: '#9CA3AF' }}>Address & QR code side (Max 5MB)</span>
-                          <input type="file" accept=".pdf,image/png,image/jpeg,image/jpg" onChange={(e) => handleDocUpload('aadhaarBack', e)} style={{ display: 'none' }} />
-                        </label>
-                      )}
-                      {step2Errors.aadhaarBack && (
-                        <p style={{ fontSize: '11px', color: '#EF4444', margin: '4px 0 0' }}>{step2Errors.aadhaarBack}</p>
-                      )}
-                    </div>
-
-                    {/* 3. Personal PAN Front */}
-                    <div id="field-step2-personalPanFront">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                        <label style={{ fontSize: '13px', fontWeight: 700, color: '#374151' }}>
-                          Personal PAN Card — Front Side <span style={{ color: '#EF4444' }}>*</span>
-                        </label>
-                        <span
-                          style={{
-                            fontSize: '10px',
-                            fontWeight: 700,
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            backgroundColor: personalPanFrontDoc ? 'rgba(46, 204, 113, 0.15)' : 'rgba(243, 156, 18, 0.15)',
-                            color: personalPanFrontDoc ? 'var(--color-veg)' : '#D97706'
-                          }}
-                        >
-                          {personalPanFrontDoc ? '✓ Uploaded' : 'Missing'}
-                        </span>
-                      </div>
-                      {personalPanFrontDoc ? (
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderRadius: '10px', backgroundColor: '#F9FAFB', border: '1px solid #D1D5DB' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                            <div style={{ width: '36px', height: '36px', borderRadius: '6px', overflow: 'hidden', backgroundColor: '#EFF6FF', flexShrink: 0 }}>
-                              {personalPanFrontDoc.previewUrl ? (
-                                <img src={personalPanFrontDoc.previewUrl} alt="PAN Front" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                              ) : (
-                                <FileCheck size={18} />
-                              )}
-                            </div>
-                            <div style={{ minWidth: 0 }}>
-                              <p style={{ fontSize: '12px', fontWeight: 700, color: '#111827', margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{personalPanFrontDoc.name}</p>
-                              <p style={{ fontSize: '10px', color: '#6B7280', margin: '2px 0 0' }}>{personalPanFrontDoc.size}</p>
-                            </div>
-                          </div>
-                          <button type="button" onClick={() => removeDoc('personalPanFront')} style={{ padding: '4px 8px', borderRadius: '4px', backgroundColor: '#FEE2E2', color: '#DC2626', border: 'none', cursor: 'pointer' }}>
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      ) : (
-                        <label style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '18px 12px', borderRadius: '10px', border: step2Errors.personalPanFront ? '1.5px dashed #EF4444' : '2px dashed #D1D5DB', backgroundColor: '#FAFAFA', cursor: 'pointer' }}>
-                          <Upload size={20} color="#6B7280" style={{ marginBottom: '6px' }} />
-                          <span style={{ fontSize: '12px', fontWeight: 700, color: '#374151' }}>Upload Personal PAN Front</span>
-                          <span style={{ fontSize: '10px', color: '#9CA3AF' }}>Photo, Name & Signature side (Max 5MB)</span>
-                          <input type="file" accept=".pdf,image/png,image/jpeg,image/jpg" onChange={(e) => handleDocUpload('personalPanFront', e)} style={{ display: 'none' }} />
-                        </label>
-                      )}
-                      {step2Errors.personalPanFront && (
-                        <p style={{ fontSize: '11px', color: '#EF4444', margin: '4px 0 0' }}>{step2Errors.personalPanFront}</p>
-                      )}
-                    </div>
-
-                    {/* 4. Personal PAN Back */}
-                    <div id="field-step2-personalPanBack">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                        <label style={{ fontSize: '13px', fontWeight: 700, color: '#374151' }}>
-                          Personal PAN Card — Back Side <span style={{ color: '#EF4444' }}>*</span>
-                        </label>
-                        <span
-                          style={{
-                            fontSize: '10px',
-                            fontWeight: 700,
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            backgroundColor: personalPanBackDoc ? 'rgba(46, 204, 113, 0.15)' : 'rgba(243, 156, 18, 0.15)',
-                            color: personalPanBackDoc ? 'var(--color-veg)' : '#D97706'
-                          }}
-                        >
-                          {personalPanBackDoc ? '✓ Uploaded' : 'Missing'}
-                        </span>
-                      </div>
-                      {personalPanBackDoc ? (
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderRadius: '10px', backgroundColor: '#F9FAFB', border: '1px solid #D1D5DB' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                            <div style={{ width: '36px', height: '36px', borderRadius: '6px', overflow: 'hidden', backgroundColor: '#EFF6FF', flexShrink: 0 }}>
-                              {personalPanBackDoc.previewUrl ? (
-                                <img src={personalPanBackDoc.previewUrl} alt="PAN Back" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                              ) : (
-                                <FileCheck size={18} />
-                              )}
-                            </div>
-                            <div style={{ minWidth: 0 }}>
-                              <p style={{ fontSize: '12px', fontWeight: 700, color: '#111827', margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{personalPanBackDoc.name}</p>
-                              <p style={{ fontSize: '10px', color: '#6B7280', margin: '2px 0 0' }}>{personalPanBackDoc.size}</p>
-                            </div>
-                          </div>
-                          <button type="button" onClick={() => removeDoc('personalPanBack')} style={{ padding: '4px 8px', borderRadius: '4px', backgroundColor: '#FEE2E2', color: '#DC2626', border: 'none', cursor: 'pointer' }}>
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      ) : (
-                        <label style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '18px 12px', borderRadius: '10px', border: step2Errors.personalPanBack ? '1.5px dashed #EF4444' : '2px dashed #D1D5DB', backgroundColor: '#FAFAFA', cursor: 'pointer' }}>
-                          <Upload size={20} color="#6B7280" style={{ marginBottom: '6px' }} />
-                          <span style={{ fontSize: '12px', fontWeight: 700, color: '#374151' }}>Upload Personal PAN Back</span>
-                          <span style={{ fontSize: '10px', color: '#9CA3AF' }}>Back or QR verification side (Max 5MB)</span>
-                          <input type="file" accept=".pdf,image/png,image/jpeg,image/jpg" onChange={(e) => handleDocUpload('personalPanBack', e)} style={{ display: 'none' }} />
-                        </label>
-                      )}
-                      {step2Errors.personalPanBack && (
-                        <p style={{ fontSize: '11px', color: '#EF4444', margin: '4px 0 0' }}>{step2Errors.personalPanBack}</p>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                {/* Personal KYC removed for streamlined Restaurant Partner onboarding */}
               </div>
             </div>
 
@@ -2949,10 +2709,12 @@ export const RestaurantOnboardingWizard: React.FC<RestaurantOnboardingWizardProp
                 backgroundColor: '#FFFFFF',
                 borderTop: '1px solid #E5E7EB',
                 borderRadius: '16px',
-                padding: '16px 24px',
+                padding: '14px 18px max(14px, env(safe-area-inset-bottom))',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '10px',
                 boxShadow: '0 -4px 16px rgba(0, 0, 0, 0.06)',
                 zIndex: 90
               }}
@@ -3867,10 +3629,12 @@ export const RestaurantOnboardingWizard: React.FC<RestaurantOnboardingWizardProp
                 backgroundColor: '#FFFFFF',
                 borderTop: '1px solid #E5E7EB',
                 borderRadius: '16px',
-                padding: '16px 24px',
+                padding: '14px 18px max(14px, env(safe-area-inset-bottom))',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '10px',
                 boxShadow: '0 -4px 16px rgba(0, 0, 0, 0.06)',
                 zIndex: 90
               }}
@@ -4627,10 +4391,10 @@ export const RestaurantOnboardingWizard: React.FC<RestaurantOnboardingWizardProp
                       </div>
                       <div>
                         <h3 style={{ fontSize: '15px', fontWeight: 800, color: '#111827', margin: 0 }}>
-                          G1 Bites Starter Kit & One-Time Registration Fee
+                          One-Time Restaurant Partner Onboarding Fee
                         </h3>
                         <p style={{ fontSize: '12px', color: '#6B7280', margin: '2px 0 0' }}>
-                          One-time platform activation fee: <b>₹{PRICING_CONFIG.PARTNER_REGISTRATION_FEE}</b> (includes Official Starter Kit)
+                          One-time partner onboarding &amp; platform activation fee: <b>₹{PRICING_CONFIG.PARTNER_REGISTRATION_FEE}</b>
                         </p>
                       </div>
                     </div>
@@ -4650,7 +4414,7 @@ export const RestaurantOnboardingWizard: React.FC<RestaurantOnboardingWizardProp
                         }}
                       >
                         <CheckCircle2 size={16} color="#059669" />
-                        <span>Registration Fee Paid</span>
+                        <span>Onboarding Fee Paid</span>
                       </span>
                     ) : (
                       <span
@@ -4664,61 +4428,33 @@ export const RestaurantOnboardingWizard: React.FC<RestaurantOnboardingWizardProp
                           border: '1px solid rgba(255, 75, 58, 0.2)'
                         }}
                       >
-                        Payment Required (₹499)
+                        Onboarding Fee (₹{PRICING_CONFIG.PARTNER_REGISTRATION_FEE})
                       </span>
                     )}
                   </div>
 
-                  {/* Starter Kit Included Items Box */}
+                  {/* Onboarding Fee Breakdown Box */}
                   <div
                     style={{
                       backgroundColor: '#F9FAFB',
                       borderRadius: '12px',
-                      padding: '16px',
+                      padding: '14px 16px',
                       marginBottom: '16px',
                       border: '1px solid #E5E7EB'
                     }}
                   >
-                    <span style={{ fontSize: '12px', fontWeight: 800, color: '#374151', display: 'block', marginBottom: '8px' }}>
-                      Starter Kit Included with Registration:
+                    <span style={{ fontSize: '12px', fontWeight: 800, color: '#374151', display: 'block', marginBottom: '6px' }}>
+                      What this ₹{PRICING_CONFIG.PARTNER_REGISTRATION_FEE} Onboarding Fee covers:
                     </span>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: '#111827' }}>
-                        <CheckCircle2 size={16} color="#10B981" />
-                        <span><b>1 × G1 Bites Official Partner T-Shirt</b></span>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '8px', fontSize: '12.5px', color: '#111827' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <CheckCircle2 size={15} color="#10B981" />
+                        <span>Restaurant Onboarding &amp; Menu Setup</span>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: '#111827' }}>
-                        <CheckCircle2 size={16} color="#10B981" />
-                        <span><b>1 × Insulated Thermal Delivery Bag</b></span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <CheckCircle2 size={15} color="#10B981" />
+                        <span>Document Verification &amp; Live Store Activation</span>
                       </div>
-                    </div>
-
-                    {/* T-Shirt Size Selector */}
-                    <div style={{ marginTop: '14px', display: 'flex', alignItems: 'center', gap: '12px' }}>
-                      <label style={{ fontSize: '12px', fontWeight: 700, color: '#4B5563' }}>
-                        Select Partner T-Shirt Size:
-                      </label>
-                      <select
-                        value={starterKitTshirtSize}
-                        onChange={(e) => setStarterKitTshirtSize(e.target.value as any)}
-                        disabled={isRegFeePaid}
-                        style={{
-                          padding: '6px 12px',
-                          borderRadius: '8px',
-                          border: '1px solid #D1D5DB',
-                          backgroundColor: '#FFFFFF',
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          color: '#111827',
-                          cursor: isRegFeePaid ? 'default' : 'pointer'
-                        }}
-                      >
-                        <option value="S">S (Small - 38")</option>
-                        <option value="M">M (Medium - 40")</option>
-                        <option value="L">L (Large - 42")</option>
-                        <option value="XL">XL (Extra Large - 44")</option>
-                        <option value="XXL">XXL (Double Extra Large - 46")</option>
-                      </select>
                     </div>
                   </div>
 
@@ -4764,11 +4500,11 @@ export const RestaurantOnboardingWizard: React.FC<RestaurantOnboardingWizardProp
                       }}
                     >
                       <CreditCard size={17} />
-                      <span>{isProcessingPayment ? 'Connecting to Razorpay...' : `Pay ₹${PRICING_CONFIG.PARTNER_REGISTRATION_FEE} Registration Fee`}</span>
+                      <span>{isProcessingPayment ? 'Connecting to Razorpay...' : `Pay ₹${PRICING_CONFIG.PARTNER_REGISTRATION_FEE} Onboarding Fee`}</span>
                     </button>
                   ) : (
                     <div style={{ fontSize: '12px', color: '#059669', fontWeight: 600 }}>
-                      Payment Ref: {regPaymentId || 'Verified'} • Starter Kit will be dispatched to your outlet address upon document clearance.
+                      Payment Ref: {regPaymentId || 'Verified'} • Onboarding fee received. You can now submit your application below.
                     </div>
                   )}
                 </div>

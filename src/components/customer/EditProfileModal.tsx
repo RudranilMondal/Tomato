@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, User, Check, Sparkles } from 'lucide-react';
 import { useTomattto } from '../../context/TomatttoContext';
+import { UserAvatar } from '../common/UserAvatar';
 
 interface EditProfileModalProps {
   isOpen: boolean;
@@ -143,10 +144,14 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({ isOpen, onCl
                 borderRadius: '50%',
                 overflow: 'hidden',
                 border: '3px solid var(--color-primary)',
-                boxShadow: '0 4px 14px var(--color-primary-glow)'
+                boxShadow: '0 4px 14px var(--color-primary-glow)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: 'var(--color-surface-muted)'
               }}
             >
-              <img src={avatarUrl} alt="Avatar" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              <UserAvatar src={avatarUrl} name={name} size={74} iconSize={32} fallbackMode="icon" />
             </div>
 
             <span style={{ fontSize: '11px', color: 'var(--color-text-muted)', fontWeight: 600 }}>

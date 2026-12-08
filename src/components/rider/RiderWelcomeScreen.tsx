@@ -61,7 +61,7 @@ export const RiderWelcomeScreen: React.FC<RiderWelcomeScreenProps> = ({
               color: 'var(--color-primary, #FF4B3A)'
             }}
           >
-            <img src="/logo.png" alt="G1 Bites" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            <img src="/logo-rider.png" alt="G1 Bites" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           </div>
           <div>
             <div style={{ fontSize: '15px', fontWeight: 900, letterSpacing: '-0.3px' }}>

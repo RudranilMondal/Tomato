@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useTomattto } from '../../context/TomatttoContext';
 import { supabase } from '../../lib/supabase';
-import { signInWithGoogleFirebase } from '../../lib/firebase';
+import { signInWithGoogleFirebase, auth } from '../../lib/firebase';
+import { checkRoleEmailConflict, registerRoleEmail } from '../../lib/roleIsolation';
 import {
   ArrowLeft,
   Smartphone,
@@ -20,7 +21,7 @@ interface AuthScreenProps {
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({ isMandatory = false }) => {
-  const { loginUser, setCustomerScreen, user, isLoggedIn } = useTomattto();
+  const { loginUser, setCustomerScreen, user, isLoggedIn, allRiderApplications } = useTomattto();
 
   const [authStep, setAuthStep] = useState<'phone' | 'otp' | 'details' | 'email'>('phone');
   const [phoneNumber, setPhoneNumber] = useState('');
@@ -188,7 +189,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isMandatory = false }) =
     }, 500);
   };
 
-  const handleEmailLogin = (e: React.FormEvent) => {
+  const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!emailInput.includes('@') || !emailInput.includes('.')) {
       setErrorMsg('Please enter a valid email address');
@@ -196,6 +197,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isMandatory = false }) =
     }
     setErrorMsg('');
     setIsLoading(true);
+    const conflict = await checkRoleEmailConflict('customer', emailInput, allRiderApplications, supabase);
+    if (conflict) {
+      setIsLoading(false);
+      setErrorMsg(conflict);
+      return;
+    }
+    registerRoleEmail('customer', emailInput);
     setTimeout(() => {
       setIsLoading(false);
       loginUser({
@@ -217,6 +225,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ isMandatory = false }) =
     try {
       const credential = await signInWithGoogleFirebase();
       const fbUser = credential.user;
+
+      const conflict = await checkRoleEmailConflict('customer', fbUser.email, allRiderApplications, supabase);
+      if (conflict) {
+        await auth?.signOut().catch(() => {});
+        setErrorMsg(conflict);
+        return;
+      }
+      registerRoleEmail('customer', fbUser.email);
 
       loginUser({
         name: fbUser.displayName || 'Google User',

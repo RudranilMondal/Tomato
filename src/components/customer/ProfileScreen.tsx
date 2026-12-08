@@ -16,8 +16,16 @@ import {
   Gift,
   Tag,
   Edit3,
-  Bike
+  Bike,
+  ExternalLink,
+  Smartphone,
+  X,
+  Globe,
+  Video
 } from 'lucide-react';
+import { UserAvatar } from '../common/UserAvatar';
+import { LANGUAGE_OPTIONS } from '../../lib/i18n';
+import { TutorialVideoPlayerModal } from '../common/TutorialVideoPlayerModal';
 import { SavedAddressesModal } from './SavedAddressesModal';
 import { WalletModal } from './WalletModal';
 import { NotificationsModal } from './NotificationsModal';
@@ -35,6 +43,8 @@ export const ProfileScreen: React.FC = () => {
     setCustomerScreen,
     isDarkMode,
     toggleDarkMode,
+    language,
+    setLanguage,
     isLoggedIn,
     logoutUser,
     setAppMode
@@ -48,6 +58,10 @@ export const ProfileScreen: React.FC = () => {
   const [isReferEarnOpen, setIsReferEarnOpen] = useState(false);
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
+  const [isDeliveryPartnerModalOpen, setIsDeliveryPartnerModalOpen] = useState(false);
+  const [isTutorialsOpen, setIsTutorialsOpen] = useState(false);
+
+  const RIDER_PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.g1bitess.rider';
 
   const menuItems = [
     {
@@ -109,10 +123,16 @@ export const ProfileScreen: React.FC = () => {
       action: () => setIsSupportOpen(true)
     },
     {
+      icon: <Video size={18} color="var(--color-primary)" />,
+      title: 'AI Video Tutorials',
+      subtitle: 'Step-by-step voice-guided platform walkthroughs',
+      action: () => setIsTutorialsOpen(true)
+    },
+    {
       icon: <Bike size={18} color="var(--color-primary)" />,
       title: 'Become a Delivery Partner',
-      subtitle: 'Earn up to ₹35,000/month with flexible shifts & insurance',
-      action: () => setAppMode('rider')
+      subtitle: 'Download G1 Bites Rider App (Android & iOS info)',
+      action: () => setIsDeliveryPartnerModalOpen(true)
     },
     ...(isLoggedIn
       ? [
@@ -193,11 +213,7 @@ export const ProfileScreen: React.FC = () => {
                   backgroundColor: 'var(--color-surface-muted)'
                 }}
               >
-                {user.avatarUrl ? (
-                  <img src={user.avatarUrl} alt={user.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                ) : (
-                  <User size={24} color="var(--color-primary)" />
-                )}
+                <UserAvatar src={user.avatarUrl} name={user.name} size={54} iconSize={24} fallbackMode="icon" />
               </div>
 
               <div style={{ flex: 1 }}>
@@ -292,6 +308,68 @@ export const ProfileScreen: React.FC = () => {
           )}
         </div>
 
+        {/* App Language Selector */}
+        <div
+          style={{
+            backgroundColor: 'var(--color-surface)',
+            borderRadius: 'var(--radius-lg)',
+            border: '1px solid var(--color-border)',
+            padding: '12px 16px',
+            marginBottom: '16px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+            flexWrap: 'wrap'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div
+              style={{
+                width: '32px',
+                height: '32px',
+                borderRadius: '8px',
+                backgroundColor: 'var(--color-surface-muted)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+            >
+              <Globe size={18} color="var(--color-primary)" />
+            </div>
+            <div>
+              <div style={{ fontSize: '13px', fontWeight: 700 }}>App Language</div>
+              <div style={{ fontSize: '11px', color: 'var(--color-text-muted)' }}>
+                English • हिन्दी • ਪੰਜਾਬੀ
+              </div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '6px' }}>
+            {LANGUAGE_OPTIONS.map((opt) => {
+              const active = language === opt.code;
+              return (
+                <button
+                  key={opt.code}
+                  type="button"
+                  onClick={() => setLanguage(opt.code)}
+                  style={{
+                    padding: '6px 10px',
+                    borderRadius: 'var(--radius-sm)',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    border: active ? 'none' : '1px solid var(--color-border)',
+                    backgroundColor: active ? 'var(--color-primary)' : 'var(--color-surface-muted)',
+                    color: active ? '#FFFFFF' : 'var(--color-text-main)'
+                  }}
+                >
+                  {opt.nativeLabel}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Menu list */}
         <div
           style={{
@@ -352,7 +430,7 @@ export const ProfileScreen: React.FC = () => {
         {/* Version info */}
         <div style={{ textAlign: 'center', marginTop: '20px' }}>
           <span style={{ fontSize: '11px', color: 'var(--color-text-muted)', fontWeight: 600 }}>
-            G1 Bites v1.0.0 (Phase 1 Demo Build)
+            G1 Bites v1.6.0 (Phase 1 Demo Build)
           </span>
         </div>
       </div>
@@ -392,6 +470,148 @@ export const ProfileScreen: React.FC = () => {
         isOpen={isEditProfileOpen}
         onClose={() => setIsEditProfileOpen(false)}
       />
+
+      <TutorialVideoPlayerModal
+        isOpen={isTutorialsOpen}
+        onClose={() => setIsTutorialsOpen(false)}
+        role="customer"
+      />
+
+      {/* Delivery Partner App Download Modal */}
+      {isDeliveryPartnerModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0,0,0,0.65)',
+            backdropFilter: 'blur(4px)',
+            zIndex: 1000,
+            display: 'flex',
+            alignItems: 'flex-end',
+            justifyContent: 'center',
+            animation: 'fadeIn 0.2s ease'
+          }}
+          onClick={() => setIsDeliveryPartnerModalOpen(false)}
+        >
+          <div
+            style={{
+              backgroundColor: 'var(--color-surface)',
+              borderTopLeftRadius: 'var(--radius-xl)',
+              borderTopRightRadius: 'var(--radius-xl)',
+              width: '100%',
+              maxWidth: '480px',
+              padding: '22px 20px max(24px, env(safe-area-inset-bottom))',
+              boxShadow: '0 -8px 30px rgba(0,0,0,0.2)',
+              animation: 'slideUp 0.25s ease'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div
+                  style={{
+                    width: '40px',
+                    height: '40px',
+                    borderRadius: '12px',
+                    backgroundColor: 'var(--color-primary-light)',
+                    color: 'var(--color-primary)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center'
+                  }}
+                >
+                  <Bike size={20} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '16px', fontWeight: 800 }}>Become a Delivery Partner</h3>
+                  <p style={{ fontSize: '11px', color: 'var(--color-text-muted)' }}>
+                    Earn up to ₹35,000/month with flexible shifts
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsDeliveryPartnerModalOpen(false)}
+                style={{
+                  padding: '6px',
+                  borderRadius: '50%',
+                  backgroundColor: 'var(--color-surface-muted)',
+                  color: 'var(--color-text-main)'
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {/* Android Play Store Link */}
+              <a
+                href={RIDER_PLAY_STORE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '14px 16px',
+                  borderRadius: 'var(--radius-md)',
+                  backgroundColor: 'var(--color-primary)',
+                  color: '#FFFFFF',
+                  textDecoration: 'none',
+                  boxShadow: 'var(--shadow-glow)'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <Smartphone size={20} />
+                  <div>
+                    <div style={{ fontSize: '14px', fontWeight: 800 }}>Download for Android</div>
+                    <div style={{ fontSize: '11px', opacity: 0.9 }}>Available on Google Play Store</div>
+                  </div>
+                </div>
+                <ExternalLink size={16} />
+              </a>
+
+              {/* iOS App Store (Not Available Yet) */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '14px 16px',
+                  borderRadius: 'var(--radius-md)',
+                  backgroundColor: 'var(--color-surface-muted)',
+                  color: 'var(--color-text-muted)',
+                  border: '1px solid var(--color-border)',
+                  opacity: 0.8
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <Smartphone size={20} />
+                  <div>
+                    <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--color-text-main)' }}>
+                      Download for iOS (App Store)
+                    </div>
+                    <div style={{ fontSize: '11px', color: 'var(--color-text-muted)' }}>
+                      App Store link not available yet
+                    </div>
+                  </div>
+                </div>
+                <span
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 800,
+                    padding: '4px 8px',
+                    borderRadius: 'var(--radius-full)',
+                    backgroundColor: 'var(--color-border)',
+                    color: 'var(--color-text-main)'
+                  }}
+                >
+                  Coming Soon
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Logout Confirmation Bottom Sheet Modal */}
       {isLogoutModalOpen && (

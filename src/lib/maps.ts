@@ -1,6 +1,9 @@
 // Google Maps Platform Integration Loader & Geocoding Utilities
 // Uses device GPS coordinates and Google Maps Geocoding API (Strict, No Fake IP fallback)
 
+import { Capacitor } from '@capacitor/core';
+import { Geolocation } from '@capacitor/geolocation';
+
 declare global {
   interface Window {
     google?: any;
@@ -67,9 +70,30 @@ export function isGoogleMapsLoaded(): boolean {
   return typeof window !== 'undefined' && Boolean(window.google && window.google.maps);
 }
 
-// Retrieve current device GPS coordinates directly via browser HTML5 Geolocation API
+// Retrieve current device GPS coordinates (native Capacitor Geolocation on Android/iOS, HTML5 Geolocation on web)
 // Explicitly prompts user for permission if not yet decided
-export function getCurrentGpsLocation(): Promise<GpsCoordinates> {
+export async function getCurrentGpsLocation(): Promise<GpsCoordinates> {
+  if (Capacitor.isNativePlatform()) {
+    let perms = await Geolocation.checkPermissions();
+    if (perms.location !== 'granted' && perms.coarseLocation !== 'granted') {
+      perms = await Geolocation.requestPermissions();
+    }
+    if (perms.location !== 'granted' && perms.coarseLocation !== 'granted') {
+      throw new Error(
+        'Location permission was denied. Please enable Location access in App Info > Permissions and try again.'
+      );
+    }
+    const pos = await Geolocation.getCurrentPosition({
+      enableHighAccuracy: true,
+      timeout: 10000,
+      maximumAge: 0
+    });
+    return {
+      lat: pos.coords.latitude,
+      lng: pos.coords.longitude
+    };
+  }
+
   return new Promise((resolve, reject) => {
     if (typeof window === 'undefined' || !navigator.geolocation) {
       reject(new Error('Geolocation is not supported by your browser or device.'));

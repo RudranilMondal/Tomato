@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { useTomattto } from '../context/TomatttoContext';
 import { Wifi, Battery } from 'lucide-react';
 
@@ -6,17 +7,24 @@ interface DeviceFrameProps {
   children: React.ReactNode;
 }
 
+const shouldUseFullScreenViewport = (): boolean => {
+  if (typeof window === 'undefined') return false;
+  if (Capacitor.isNativePlatform()) return true;
+  if (window.innerWidth <= 1024) return true;
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) {
+    return true;
+  }
+  return false;
+};
+
 export const DeviceFrame: React.FC<DeviceFrameProps> = ({ children }) => {
   const { isPhoneFrame } = useTomattto();
   const [time, setTime] = useState('9:41');
-  const [isMobileScreen, setIsMobileScreen] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    return window.innerWidth <= 768;
-  });
+  const [isMobileScreen, setIsMobileScreen] = useState<boolean>(shouldUseFullScreenViewport);
 
   useEffect(() => {
     const handleResize = () => {
-      setIsMobileScreen(window.innerWidth <= 768);
+      setIsMobileScreen(shouldUseFullScreenViewport());
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
@@ -32,7 +40,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({ children }) => {
     return () => clearInterval(timer);
   }, []);
 
-  // 1. True Mobile Screens (Pure 100% Edge-to-Edge Native Mobile View)
+  // 1. True Mobile, Tablet & Native Capacitor Screens (Pure 100% Edge-to-Edge Responsive View)
   if (isMobileScreen) {
     return (
       <div
@@ -42,6 +50,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({ children }) => {
           minHeight: '100dvh',
           height: '100dvh',
           backgroundColor: 'var(--color-bg)',
+          paddingTop: 'env(safe-area-inset-top, 0px)',
           position: 'relative',
           display: 'flex',
           flexDirection: 'column',
